@@ -380,6 +380,7 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 
 		canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 			now := p.Now()
+			reduceMotion := p.Preferences().ReduceMotion
 			if g.zoom <= 0 {
 				g.zoom = 1.0
 			}
@@ -389,30 +390,38 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 			if !g.lastFrame.IsZero() {
 				dt := now.Sub(g.lastFrame).Seconds()
 				if dt > 0 && dt < 0.2 {
-					// Smoothly ease zoom toward targetZoom.
-					if math.Abs(g.targetZoom-g.zoom) > 0.001 {
-						g.zoom += (g.targetZoom - g.zoom) * math.Min(1.0, dt*14.0)
-					} else {
+					// Smoothly ease zoom toward targetZoom (instant when ReduceMotion is on).
+					if reduceMotion || math.Abs(g.targetZoom-g.zoom) <= 0.001 {
 						g.zoom = g.targetZoom
+					} else {
+						g.zoom += (g.targetZoom - g.zoom) * math.Min(1.0, dt*14.0)
 					}
 					if g.focusing {
-						dyaw := shortestAngleDelta(g.yaw, g.targetYaw)
-						dpitch := g.targetPitch - g.pitch
-						step := math.Min(1.0, dt*6.0)
-						g.yaw = wrapLon(g.yaw + dyaw*step)
-						g.pitch = clampF(g.pitch+dpitch*step, -75, 75)
-						if math.Abs(dyaw) < 0.25 && math.Abs(dpitch) < 0.25 {
+						if reduceMotion {
 							g.yaw = g.targetYaw
 							g.pitch = g.targetPitch
 							g.focusing = false
+						} else {
+							dyaw := shortestAngleDelta(g.yaw, g.targetYaw)
+							dpitch := g.targetPitch - g.pitch
+							step := math.Min(1.0, dt*6.0)
+							g.yaw = wrapLon(g.yaw + dyaw*step)
+							g.pitch = clampF(g.pitch+dpitch*step, -75, 75)
+							if math.Abs(dyaw) < 0.25 && math.Abs(dpitch) < 0.25 {
+								g.yaw = g.targetYaw
+								g.pitch = g.targetPitch
+								g.focusing = false
+							}
 						}
-					} else if g.autoSpin && !canvas.Dragging() {
+					} else if g.autoSpin && !reduceMotion && !canvas.Dragging() {
 						g.yaw = wrapLon(g.yaw + dt*5.5)
 					}
 				}
 			}
 			g.lastFrame = now
-			p.AnimationFrame()
+			if !reduceMotion {
+				p.AnimationFrame()
+			}
 
 			cx := r.X + r.W*0.5
 			cy := r.Y + r.H*0.5

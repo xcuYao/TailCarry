@@ -41,7 +41,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.9.1"
+var version = "0.9.2"
 
 const (
 	paneChat     = "chat"
@@ -63,6 +63,9 @@ type brandPalette struct {
 	border      ui.Color
 	text        ui.Color
 	muted       ui.Color
+	ok          ui.Color // ready / P2P / low-latency semantic green
+	warn        ui.Color // online-without-app / DERP / medium-latency amber
+	offline     ui.Color // offline / muted slate
 }
 
 func paletteFor(dark bool) brandPalette {
@@ -79,6 +82,9 @@ func paletteFor(dark bool) brandPalette {
 			border:      ui.Hex("#332D28"),
 			text:        ui.Hex("#F2ECE6"),
 			muted:       ui.Hex("#9E9287"),
+			ok:          ui.Hex("#22C55E"),
+			warn:        ui.Hex("#F59E0B"),
+			offline:     ui.Hex("#94A3B8"),
 		}
 	}
 	return brandPalette{
@@ -93,6 +99,9 @@ func paletteFor(dark bool) brandPalette {
 		border:      ui.Hex("#E8DFD5"),
 		text:        ui.Hex("#2D241E"),
 		muted:       ui.Hex("#8A7B6E"),
+		ok:          ui.Hex("#16A34A"),
+		warn:        ui.Hex("#D97706"),
+		offline:     ui.Hex("#94A3B8"),
 	}
 }
 
@@ -174,9 +183,10 @@ type desktopApp struct {
 	netcheckErr      string
 	netcheckReport   *tsclient.NetcheckReport
 	globe            globeState
-	serveBusy        bool
-	serveUseHTTPS    bool
-	serveErr         string
+	serveBusy         bool
+	serveUseHTTPS     bool
+	confirmServeReset bool
+	serveErr          string
 	serveTarget      string
 	servePort        string
 	serveEntries     []tsclient.ServeEntry
@@ -1179,8 +1189,9 @@ func (a *desktopApp) view(c *ui.Context) {
 			ui.Scroll(c.Key("peers-scroll")).Grow(1).FillWidth().Children(func() {
 				ui.Column(c).FillWidth().Padding(6, 8, 8, 8).Gap(4).Children(func() {
 					if len(a.peers) == 0 {
-						ui.Box(c).Padding(16).Children(func() {
+						ui.Column(c).FillWidth().Padding(20, 12).Gap(10).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, "暂无其他设备").FontSize(12).TextColor(pal.muted)
+							a.renderPillButton(c, "empty-refresh-peers", iconRefresh, "刷新设备", false, a.refreshing, pal, a.refreshPeersAsync)
 						})
 						return
 					}
@@ -1194,8 +1205,8 @@ func (a *desktopApp) view(c *ui.Context) {
 			ui.Divider(c)
 			ui.Row(c).Padding(8, 10).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-					legendDot(c, ui.Hex("#16a34a"), "就绪", pal.muted)
-					legendDot(c, ui.Hex("#d97706"), "未装", pal.muted)
+					legendDot(c, pal.ok, "就绪", pal.muted)
+					legendDot(c, pal.warn, "未装", pal.muted)
 				})
 				a.renderIconButton(c, "open-tools", iconWrench, "Tailscale 工具箱", a.activePane == paneTools, false, false, pal, func() {
 					if a.activePane == paneTools {
@@ -1250,8 +1261,8 @@ func (a *desktopApp) view(c *ui.Context) {
 		mainPane.Children(func() {
 			peer, hasPeer := a.selectedPeer()
 
-			// Header
-			ui.Row(c).FillWidth().MinWidth(0).Padding(14, 18).AlignItems(ui.Center).Gap(10).Children(func() {
+			// Header (aligned padding with Tools and Settings headers)
+			ui.Row(c).FillWidth().MinWidth(0).Padding(14, 20).AlignItems(ui.Center).Gap(10).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Clip().Gap(2).Children(func() {
 					if hasPeer {
 						hdrName := ui.Text(c.Key("hdr-name"), peer.Name).FontSize(16).Bold().TextColor(pal.text).Selectable()
@@ -1294,7 +1305,7 @@ func (a *desktopApp) view(c *ui.Context) {
 							a.pingOneAsync(peer)
 						})
 					}
-					lbl, col := peerBadge(peer)
+					lbl, col := peerBadge(peer, pal)
 					ui.Box(c).Padding(4, 10).Radius(12).Background(col.Alpha(0.14)).Children(func() {
 						ui.Text(c, lbl).FontSize(11).Bold().TextColor(col)
 					})
@@ -1313,8 +1324,14 @@ func (a *desktopApp) view(c *ui.Context) {
 			ui.Scroll(c.Key("timeline-" + a.selected)).TrackScroll(&a.timelineScroll).Grow(1).MinWidth(0).FillWidth().Children(func() {
 				ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Gap(10).Children(func() {
 					if !hasPeer {
-						ui.Box(c).FillWidth().Padding(48, 16).Center().Children(func() {
-							ui.Text(c, "从左侧选择一台设备，即可发送消息、粘贴截图或拖拽文件。").TextColor(pal.muted)
+						ui.Column(c).FillWidth().Padding(56, 20).Gap(12).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "从左侧选择一台设备，即可发送消息、粘贴截图或拖拽文件。").FontSize(13).TextColor(pal.muted)
+							a.renderPillButton(c, "empty-open-tools", iconWrench, "打开 Tailscale 工具箱", false, false, pal, func() {
+								a.activePane = paneTools
+								if a.toolsTab == 0 && a.netcheckReport == nil && !a.netcheckRunning {
+									a.runNetcheckAsync()
+								}
+							})
 						})
 						return
 					}
@@ -1327,8 +1344,9 @@ func (a *desktopApp) view(c *ui.Context) {
 						a.renderEventBubble(c, ev, pal)
 					}
 					if count == 0 {
-						ui.Box(c).FillWidth().Padding(48, 16).Center().Children(func() {
-							ui.Textf(c, "暂无与 %s 的收发记录，支持直接拖入文件或 Ctrl/Cmd+V 粘贴截图", peer.Name).TextColor(pal.muted)
+						ui.Column(c).FillWidth().Padding(56, 20).Gap(12).AlignItems(ui.Center).Children(func() {
+							ui.Textf(c, "暂无与 %s 的收发记录，支持直接拖入文件或 Ctrl/Cmd+V 粘贴截图", peer.Name).FontSize(13).TextColor(pal.muted)
+							a.renderPillButton(c, "empty-pick-file", iconPlus, "选择文件发送", false, false, pal, a.pickFiles)
 						})
 					}
 				})
@@ -1347,7 +1365,7 @@ func (a *desktopApp) view(c *ui.Context) {
 							ui.Row(c).FillWidth().Children(func() {
 								ui.Textf(c, "发送给 %s：%s", tr.Peer, tr.FileName).FontSize(12).TextColor(pal.text)
 								ui.Spacer(c)
-								ui.Textf(c, "%s / %s (%.0f%%)", fmtBytes(tr.Sent), fmtBytes(tr.Total), pct*100).FontSize(11).TextColor(pal.muted)
+								ui.Textf(c, "%s / %s (%.0f%%)", fmtBytes(tr.Sent), fmtBytes(tr.Total), pct*100).FontSize(11).FontFeatures("tnum").TextColor(pal.muted)
 							})
 							ui.Progress(c.Key("prog-"+tr.ID), pct).FillWidth()
 						})
@@ -1490,9 +1508,9 @@ func (a *desktopApp) renderAttachmentChip(c *ui.Context, att *pendingAttachment,
 		ui.Box(c).Width(34).Height(34).Radius(8).Background(pal.soft).Center().Children(func() {
 			ui.Icon(c, iconFile).Width(16).Height(16).TextColor(pal.primary)
 		})
-		ui.Column(c).MaxWidth(150).Gap(2).Children(func() {
-			ui.Text(c, att.Name).FontSize(12).Bold().TextColor(pal.text)
-			ui.Text(c, fmtBytes(att.Size)).FontSize(10).TextColor(pal.muted)
+		ui.Column(c).MaxWidth(150).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, att.Name).FontSize(12).Bold().TextColor(pal.text).SingleLine().MaxLines(1)
+			ui.Text(c, fmtBytes(att.Size)).FontSize(10).FontFeatures("tnum").TextColor(pal.muted)
 		})
 		rm := ui.Box(c.Key("rm-"+att.ID)).Width(22).Height(22).Radius(11).Center()
 		if rm.Hovered() {
@@ -1617,7 +1635,7 @@ func (a *desktopApp) renderEventBubble(c *ui.Context, ev events.Event, pal brand
 			})
 		}
 
-		ui.Text(c, ev.Time.Local().Format("15:04:05")).FontSize(10).TextColor(pal.muted)
+		ui.Text(c, ev.Time.Local().Format("15:04:05")).FontSize(10).FontFeatures("tnum").TextColor(pal.muted)
 	})
 }
 
@@ -1636,24 +1654,24 @@ func legendDot(c *ui.Context, col ui.Color, label string, textCol ui.Color) {
 	})
 }
 
-func peerDotColor(p peerItem) ui.Color {
+func peerDotColor(p peerItem, pal brandPalette) ui.Color {
 	if p.Ready {
-		return ui.Hex("#16a34a")
+		return pal.ok
 	}
 	if p.Online {
-		return ui.Hex("#d97706")
+		return pal.warn
 	}
-	return ui.Hex("#94a3b8")
+	return pal.offline
 }
 
-func peerBadge(p peerItem) (string, ui.Color) {
+func peerBadge(p peerItem, pal brandPalette) (string, ui.Color) {
 	if p.Ready {
-		return "TailCarry 就绪", ui.Hex("#16a34a")
+		return "TailCarry 就绪", pal.ok
 	}
 	if p.Online {
-		return "在线 · 未运行 TailCarry", ui.Hex("#d97706")
+		return "在线 · 未运行 TailCarry", pal.warn
 	}
-	return "离线", ui.Hex("#94a3b8")
+	return "离线", pal.offline
 }
 
 func fmtBytes(n int64) string {
@@ -1707,53 +1725,53 @@ func (a *desktopApp) renderPeerGroup(c *ui.Context, key, title string, list []pe
 			}
 		}
 		row.Children(func() {
-			ui.Box(c).Width(9).Height(9).Radius(5).Background(peerDotColor(p))
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Text(c, p.Name).FontSize(13).Bold().TextColor(pal.text)
+			ui.Box(c).Width(9).Height(9).Radius(5).Background(peerDotColor(p, pal))
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, p.Name).FontSize(13).Bold().TextColor(pal.text).SingleLine().MaxLines(1)
 				ip, _ := p.PrimaryIP()
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, ip.String()).FontSize(11).TextColor(pal.muted)
-					if tag, col := peerSpeedTag(p, a.pingResults[p.Name]); tag != "" {
-						ui.Text(c, "· "+tag).FontSize(10).Bold().TextColor(col)
+					ui.Text(c, ip.String()).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).SingleLine().MaxLines(1)
+					if tag, col := peerSpeedTag(p, a.pingResults[p.Name], pal); tag != "" {
+						ui.Text(c, "· "+tag).FontSize(10).Bold().FontFeatures("tnum").TextColor(col).SingleLine().MaxLines(1)
 					}
 				})
 			})
 			if n := a.unread[p.Name]; n > 0 {
 				ui.Box(c).Padding(2, 7).Radius(10).Background(pal.coral).Children(func() {
-					ui.Textf(c, "%d", n).FontSize(11).Bold().TextColor(ui.Hex("#ffffff"))
+					ui.Textf(c, "%d", n).FontSize(11).Bold().FontFeatures("tnum").TextColor(ui.Hex("#ffffff"))
 				})
 			}
 		})
 	}
 }
 
-func peerSpeedTag(p peerItem, ps pingState) (string, ui.Color) {
+func peerSpeedTag(p peerItem, ps pingState, pal brandPalette) (string, ui.Color) {
 	if !p.Online {
-		return p.OS, ui.Hex("#94a3b8")
+		return p.OS, pal.offline
 	}
 	if ps.Loading {
-		return "测速中…", ui.Hex("#8A7B6E")
+		return "测速中…", pal.muted
 	}
 	if ps.Done {
 		if ps.Err != "" {
-			return "超时", ui.Hex("#E85D4A")
+			return "超时", pal.coral
 		}
 		ms := formatLatency(ps.Latency)
 		if ps.Direct {
-			return ms + " P2P", ui.Hex("#16a34a")
+			return ms + " P2P", pal.ok
 		}
 		if ps.Relay != "" {
-			return fmt.Sprintf("%s DERP(%s)", ms, ps.Relay), ui.Hex("#d97706")
+			return fmt.Sprintf("%s DERP(%s)", ms, ps.Relay), pal.warn
 		}
-		return ms + " DERP", ui.Hex("#d97706")
+		return ms + " DERP", pal.warn
 	}
 	if p.CurAddr != "" {
-		return "P2P", ui.Hex("#16a34a")
+		return "P2P", pal.ok
 	}
 	if p.Relay != "" {
-		return fmt.Sprintf("DERP(%s)", p.Relay), ui.Hex("#d97706")
+		return fmt.Sprintf("DERP(%s)", p.Relay), pal.warn
 	}
-	return p.OS, ui.Hex("#8A7B6E")
+	return p.OS, pal.muted
 }
 
 func formatPingLong(ps pingState) string {

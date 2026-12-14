@@ -338,11 +338,11 @@ func (a *desktopApp) renderNetcheckTab(c *ui.Context, pal brandPalette) {
 	// 2. Compact 1-row Diagnosis Summary Strip (4 metric tiles)
 	udpStr, udpCol := "不可用", pal.coral
 	if rep.UDP {
-		udpStr, udpCol = "正常 (可打洞)", ui.Hex("#16a34a")
+		udpStr, udpCol = "正常 (可打洞)", pal.ok
 	}
-	natStr, natCol := "锥形 NAT", ui.Hex("#16a34a")
+	natStr, natCol := "锥形 NAT", pal.ok
 	if rep.MappingVariesByDestIP {
-		natStr, natCol = "对称型 NAT", ui.Hex("#d97706")
+		natStr, natCol = "对称型 NAT", pal.warn
 	}
 	ipv4Short := strings.TrimPrefix(strings.TrimSpace(rep.IPv4), "yes, ")
 	if ipv4Short == "" {
@@ -389,16 +389,16 @@ func (a *desktopApp) renderNetcheckTab(c *ui.Context, pal brandPalette) {
 				if pct < 0.04 {
 					pct = 0.04
 				}
-				barCol := ui.Hex("#16a34a")
+				barCol := pal.ok
 				if ms > 180 {
 					barCol = pal.coral
 				} else if ms > 80 {
-					barCol = ui.Hex("#d97706")
+					barCol = pal.warn
 				}
 				ui.Box(c).Grow(1).MinWidth(0).Height(7).Radius(4).Background(pal.border).Children(func() {
 					ui.Box(c).WidthPercent(float32(pct * 100)).Height(7).Radius(4).Background(barCol)
 				})
-				ui.Textf(c, "%.1f ms", ms).Width(62).FontSize(11).Bold().TextColor(barCol)
+				ui.Textf(c, "%.1f ms", ms).Width(62).FontSize(11).Bold().FontFeatures("tnum").TextColor(barCol)
 			})
 		}
 	})
@@ -415,7 +415,7 @@ func (a *desktopApp) renderStatChip(c *ui.Context, key, label, val, tip string, 
 	}
 	chip.Children(func() {
 		ui.Text(c, label).FontSize(10.5).TextColor(pal.muted).SingleLine().MaxLines(1)
-		t := ui.Text(c.Key(key+"-v"), val).FontSize(12).Bold().TextColor(valCol).SingleLine().MaxLines(1).Selectable()
+		t := ui.Text(c.Key(key+"-v"), val).FontSize(12).Bold().FontFeatures("tnum").TextColor(valCol).SingleLine().MaxLines(1).Selectable()
 		a.attachSelectCopyMenu(t, val, nil)
 	})
 }
@@ -470,7 +470,34 @@ func (a *desktopApp) renderServeTab(c *ui.Context, pal brandPalette) {
 			a.renderPillButton(c, "serve-start", iconGlobe, lbl, true, a.serveBusy || strings.TrimSpace(a.serveTarget) == "", pal, a.startServeAsync)
 			a.renderIconButton(c, "serve-refresh", iconRefresh, "刷新共享列表", false, a.serveBusy, false, pal, a.refreshServeAsync)
 			if len(a.serveEntries) > 0 {
-				a.renderPillButton(c, "serve-reset", iconTrash, "全部停止", false, a.serveBusy, pal, a.resetServeAsync)
+				if a.confirmServeReset {
+					confirmBtn := ui.Row(c.Key("serve-reset-confirm")).Padding(7, 13).Radius(8).Gap(6).AlignItems(ui.Center).Background(pal.coral)
+					if confirmBtn.Hovered() && !a.serveBusy {
+						confirmBtn.Opacity(0.9)
+					}
+					if confirmBtn.Clicked() && !a.serveBusy {
+						a.confirmServeReset = false
+						a.resetServeAsync()
+					}
+					confirmBtn.Children(func() {
+						ui.Icon(c, iconTrash).Width(14).Height(14).TextColor(ui.Hex("#ffffff"))
+						ui.Text(c, "确认停止全部").FontSize(12).Bold().TextColor(ui.Hex("#ffffff"))
+					})
+					cancelBtn := ui.Box(c.Key("serve-reset-cancel")).Padding(7, 10).Radius(8).Border(1, pal.border).Background(pal.mainBg)
+					if cancelBtn.Hovered() {
+						cancelBtn.Background(pal.soft)
+					}
+					if cancelBtn.Clicked() {
+						a.confirmServeReset = false
+					}
+					cancelBtn.Children(func() {
+						ui.Text(c, "取消").FontSize(12).TextColor(pal.muted)
+					})
+				} else {
+					a.renderPillButton(c, "serve-reset", iconTrash, "全部停止", false, a.serveBusy, pal, func() {
+						a.confirmServeReset = true
+					})
+				}
 			}
 		})
 	})
