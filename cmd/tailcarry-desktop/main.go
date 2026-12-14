@@ -41,7 +41,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.9.0"
+var version = "0.9.1"
 
 const (
 	paneChat     = "chat"
@@ -160,6 +160,9 @@ type desktopApp struct {
 	logoDarkBitmap   *ui.Bitmap
 	themeInit        bool
 	isDark           bool
+	showTray         bool
+	showTrayCustom   *bool
+	customInbox      bool
 	quitting         bool
 	activePane       string
 	toolsTab         int
@@ -246,9 +249,11 @@ func main() {
 
 	savedCfg, _ := config.Load()
 	chosenInbox := *inboxFlag
+	customInbox := false
 	if chosenInbox == "" {
 		if savedCfg.Inbox != "" {
 			chosenInbox = savedCfg.Inbox
+			customInbox = true
 		} else {
 			chosenInbox = resolveInitialInbox()
 		}
@@ -285,6 +290,9 @@ func main() {
 		cancel:           cancel,
 		logoLightBitmap:  logoLightBmp,
 		logoDarkBitmap:   logoDarkBmp,
+		showTray:         savedCfg.EffectiveShowTray(runtime.GOOS),
+		showTrayCustom:   savedCfg.ShowTray,
+		customInbox:      customInbox,
 		activePane:       paneChat,
 		peerDetails:      map[string]tsclient.PeerDetail{},
 		sshUsers:         sshUsers,
@@ -320,10 +328,18 @@ func main() {
 	}
 
 	mygo.App.SetName("TailCarry")
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		if !hasVisibleWindows {
+			app.showWindow()
+		}
+	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		app.quitting = true
 		app.stopAllLocalFileServers()
 		cancel()
+	})
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		app.destroyTray()
 	})
 	mygo.App.WhenReady(app.onReady)
 
@@ -374,7 +390,9 @@ func (a *desktopApp) onReady() {
 		}
 	})
 
-	a.setupTray()
+	if a.showTray {
+		a.setupTray()
+	}
 	a.startEventWatcher()
 	go a.periodicRefresh()
 	go func() {
@@ -388,6 +406,9 @@ func (a *desktopApp) onReady() {
 }
 
 func (a *desktopApp) setupTray() {
+	if a.tray != nil {
+		return
+	}
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		Icon:           trayIconLightPNG,
 		IconIsTemplate: false,
@@ -442,11 +463,41 @@ func (a *desktopApp) setupTray() {
 			tray.PopUpMenu()
 		})
 	}
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
-		if a.tray != nil {
-			a.tray.Destroy()
-		}
-	})
+}
+
+func (a *desktopApp) destroyTray() {
+	if a.tray != nil {
+		a.tray.Destroy()
+		a.tray = nil
+	}
+}
+
+func (a *desktopApp) saveConfig() error {
+	cfg := config.Config{
+		SSHUsers: a.sshUsers,
+		ShowTray: a.showTrayCustom,
+	}
+	if a.customInbox {
+		cfg.Inbox = a.inbox
+	}
+	return config.Save(cfg)
+}
+
+func (a *desktopApp) setShowTray(on bool) {
+	a.showTray = on
+	v := on
+	a.showTrayCustom = &v
+	if on {
+		a.setupTray()
+		a.statusText = "已在状态栏显示 TailCarry 图标"
+	} else {
+		a.destroyTray()
+		a.statusText = "已隐藏状态栏图标（点击程序坞图标可随时唤出窗口）"
+	}
+	if err := a.saveConfig(); err != nil {
+		a.statusText = "保存配置失败：" + err.Error()
+	}
+	a.invalidate()
 }
 
 func (a *desktopApp) showWindow() {
@@ -980,11 +1031,7 @@ func (a *desktopApp) setSSHUser(peerName, user string) {
 	} else {
 		a.sshUsers[peerName] = user
 	}
-	cfg := config.Config{SSHUsers: a.sshUsers}
-	if a.inbox != defaultInbox() {
-		cfg.Inbox = a.inbox
-	}
-	_ = config.Save(cfg)
+	_ = a.saveConfig()
 }
 
 func (a *desktopApp) invalidate() {
@@ -1401,7 +1448,11 @@ func (a *desktopApp) view(c *ui.Context) {
 			// Footer status bar (strictly single-line so long messages never push layout)
 			ui.Row(c).FillWidth().MinWidth(0).Padding(5, 18, 8, 18).Gap(12).AlignItems(ui.Center).Background(pal.sidebarBg).Children(func() {
 				ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
-				ui.Text(c, "关闭窗口将隐藏到托盘").FontSize(11).TextColor(pal.muted).Shrink(0)
+				closeHint := "关闭窗口将隐藏到托盘"
+				if runtime.GOOS == "darwin" && !a.showTray {
+					closeHint = "关闭窗口将在后台保持运行"
+				}
+				ui.Text(c, closeHint).FontSize(11).TextColor(pal.muted).Shrink(0)
 			})
 		})
 	})

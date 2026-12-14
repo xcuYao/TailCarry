@@ -3,11 +3,11 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"tailcarry/internal/config"
 	"tailcarry/internal/events"
 	"tailcarry/internal/peerapi"
 )
@@ -60,11 +60,9 @@ func (a *desktopApp) applyNewInbox(dir string, saveCustom bool) {
 		return
 	}
 
-	cfg := config.Config{SSHUsers: a.sshUsers}
-	if saveCustom {
-		cfg.Inbox = abs
-	}
-	if err := config.Save(cfg); err != nil {
+	a.customInbox = saveCustom
+	a.inbox = abs
+	if err := a.saveConfig(); err != nil {
 		a.statusText = "保存配置失败：" + err.Error()
 		a.invalidate()
 		return
@@ -74,7 +72,6 @@ func (a *desktopApp) applyNewInbox(dir string, saveCustom bool) {
 	if a.stopWatch != nil {
 		a.stopWatch()
 	}
-	a.inbox = abs
 	a.store = st
 	a.evLog = evLog
 	if a.peerSrv != nil {
@@ -124,6 +121,20 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 						a.renderPillButton(c, "cfg-reset-inbox", iconRefresh, "恢复默认", false, a.inbox == defaultInbox(), pal, a.resetInboxDirectory)
 					})
 				})
+
+				// Card 1.5: macOS menu bar (status bar) icon toggle
+				if runtime.GOOS == "darwin" {
+					ui.Row(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(14).Children(func() {
+						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+							ui.Text(c, "在顶部状态栏显示图标").FontSize(14).Bold().TextColor(pal.text)
+							ui.Text(c, "macOS 默认关闭以保持顶部状态栏整洁；开启后可在右上角菜单栏快速切换窗口与打开收件箱，修改立即生效。").FontSize(12).TextColor(pal.muted).Wrap()
+						})
+						show := a.showTray
+						if ui.Switch(c.Key("cfg-show-tray"), &show).Changed() {
+							a.setShowTray(show)
+						}
+					})
+				}
 
 				// Card 2: Version & Updater
 				ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {

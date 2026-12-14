@@ -12,6 +12,21 @@ import (
 type Config struct {
 	Inbox    string            `json:"inbox,omitempty"`
 	SSHUsers map[string]string `json:"sshUsers,omitempty"`
+	ShowTray *bool             `json:"showTray,omitempty"`
+}
+
+// DefaultShowTray returns the platform default for showing the system tray / menu bar icon:
+// hidden by default on macOS, shown by default on Windows and Linux.
+func DefaultShowTray(goos string) bool {
+	return goos != "darwin"
+}
+
+// EffectiveShowTray returns the configured tray preference or the platform default.
+func (c Config) EffectiveShowTray(goos string) bool {
+	if c.ShowTray != nil {
+		return *c.ShowTray
+	}
+	return DefaultShowTray(goos)
 }
 
 // Path returns the config.json path inside os.UserConfigDir().
