@@ -78,3 +78,54 @@ func TestParseServeStatus(t *testing.T) {
 		t.Fatalf("unexpected entry[1]: %+v", entries[1])
 	}
 }
+
+func TestParseExitNodes(t *testing.T) {
+	raw := `{
+		"Peer": {
+			"k1": {"ID":"1","HostName":"nas","DNSName":"nas.tail0000.ts.net.","OS":"linux","TailscaleIPs":["100.64.0.10"],"Online":true,"ExitNodeOption":true,"ExitNode":false,"Location":{"Country":"Japan","City":"Tokyo"}},
+			"k2": {"ID":"2","HostName":"vps","DNSName":"vps.tail0000.ts.net.","OS":"linux","TailscaleIPs":["100.64.0.20"],"Online":true,"ExitNodeOption":true,"ExitNode":true},
+			"k3": {"ID":"3","HostName":"laptop","DNSName":"laptop.tail0000.ts.net.","OS":"macOS","TailscaleIPs":["100.64.0.30"],"Online":true,"ExitNodeOption":false,"ExitNode":false}
+		}
+	}`
+	nodes, err := ParseExitNodes([]byte(raw))
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("ParseExitNodes = (%+v, %v)", nodes, err)
+	}
+	if !nodes[0].Active || nodes[0].Name != "vps" {
+		t.Fatalf("active exit node must sort first: %+v", nodes[0])
+	}
+	if nodes[1].Name != "nas" || nodes[1].City != "Tokyo" {
+		t.Fatalf("unexpected second exit node: %+v", nodes[1])
+	}
+}
+
+func TestParseDNSStatusAndFakeIP(t *testing.T) {
+	sample := `
+=== 'Use Tailscale DNS' status ===
+Tailscale DNS: enabled.
+
+=== MagicDNS configuration ===
+MagicDNS: enabled tailnet-wide (suffix = tail0000.ts.net)
+
+Split DNS Routes:
+  - ts.net. -> 199.247.155.53
+
+Search Domains:
+  - tail0000.ts.net
+
+=== System DNS configuration ===
+Nameservers:
+  - 198.18.0.2
+  - 192.168.0.1
+`
+	st := ParseDNSStatus(sample)
+	if !st.Enabled || !st.MagicDNS || st.MagicDNSSuffix != "tail0000.ts.net" {
+		t.Fatalf("unexpected dns status: %+v", st)
+	}
+	if len(st.SplitRoutes) != 1 || len(st.SystemNS) != 2 || !st.HasFakeIPNS {
+		t.Fatalf("unexpected routes/ns/fakeip: %+v", st)
+	}
+	if !IsFakeIP("198.18.0.5") || IsFakeIP("100.64.0.1") {
+		t.Fatalf("IsFakeIP check failed")
+	}
+}

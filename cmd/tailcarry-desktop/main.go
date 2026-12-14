@@ -41,7 +41,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.9.2"
+var version = "0.10.0"
 
 const (
 	paneChat     = "chat"
@@ -189,9 +189,19 @@ type desktopApp struct {
 	serveErr          string
 	serveTarget      string
 	servePort        string
-	serveEntries     []tsclient.ServeEntry
-	localServeMu     sync.Mutex
-	localServers     map[string]localFileSrv
+	serveEntries      []tsclient.ServeEntry
+	localServeMu      sync.Mutex
+	localServers      map[string]localFileSrv
+	exitNodes         []tsclient.ExitNode
+	exitBusy          bool
+	exitErr           string
+	exitAllowLAN      bool
+	dnsStatus         *tsclient.DNSStatus
+	dnsBusy           bool
+	dnsErr            string
+	dnsQueryDomain    string
+	dnsQuerying       bool
+	dnsQueryResult    *tsclient.DNSQueryResult
 	onlineCollapsed  bool
 	offlineCollapsed bool
 	self             tsclient.Peer
@@ -307,6 +317,7 @@ func main() {
 		peerDetails:      map[string]tsclient.PeerDetail{},
 		sshUsers:         sshUsers,
 		localServers:     map[string]localFileSrv{},
+		exitAllowLAN:     true,
 		globe:            newGlobeState(),
 		needScrollBottom: true,
 		offlineCollapsed: true,
@@ -1217,6 +1228,10 @@ func (a *desktopApp) view(c *ui.Context) {
 							a.runNetcheckAsync()
 						} else if a.toolsTab == 1 {
 							a.refreshServeAsync()
+						} else if a.toolsTab == 2 {
+							a.refreshExitNodesAsync()
+						} else if a.toolsTab == 3 {
+							a.refreshDNSStatusAsync()
 						}
 					}
 				})

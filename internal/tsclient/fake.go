@@ -40,6 +40,10 @@ func (f *Fake) Netcheck(context.Context) (NetcheckReport, error) {
 }
 
 func (f *Fake) DERPNodeIPs(context.Context) (map[string]string, error) { return nil, nil }
+func (f *Fake) ExitNodes(context.Context) ([]ExitNode, error)          { return nil, nil }
+func (f *Fake) SetExitNode(context.Context, string, bool) error        { return nil }
+func (f *Fake) DNSStatus(context.Context) (DNSStatus, error)           { return DNSStatus{Enabled: true, MagicDNS: true}, nil }
+func (f *Fake) SetAcceptDNS(context.Context, bool) error               { return nil }
 
 func (f *Fake) ServeStatus(context.Context) ([]ServeEntry, error) { return nil, nil }
 func (f *Fake) ServeStart(context.Context, string, int, bool) error { return nil }

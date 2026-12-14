@@ -63,6 +63,10 @@ type Client interface {
 	Ping(ctx context.Context, ip netip.Addr) (PingResult, error)
 	Netcheck(ctx context.Context) (NetcheckReport, error)
 	DERPNodeIPs(ctx context.Context) (map[string]string, error)
+	ExitNodes(ctx context.Context) ([]ExitNode, error)
+	SetExitNode(ctx context.Context, target string, allowLAN bool) error
+	DNSStatus(ctx context.Context) (DNSStatus, error)
+	SetAcceptDNS(ctx context.Context, enabled bool) error
 	ServeStatus(ctx context.Context) ([]ServeEntry, error)
 	ServeStart(ctx context.Context, target string, port int, useHTTPS bool) error
 	ServeReset(ctx context.Context) error

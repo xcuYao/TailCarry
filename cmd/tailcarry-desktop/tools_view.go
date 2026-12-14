@@ -256,7 +256,7 @@ func (a *desktopApp) renderToolsPane(c *ui.Context, pal brandPalette) {
 			ui.Text(c, "Tailscale 工具箱").FontSize(16).Bold().TextColor(pal.text)
 			ui.Spacer(c)
 
-			// Tab switcher
+			// Tab switcher (4 compact tabs)
 			ui.Row(c).Padding(3).Radius(10).Background(pal.cardBg).Border(1, pal.border).Gap(3).Children(func() {
 				a.renderToolTab(c, "tab-netcheck", iconActivity, "网络体检", a.toolsTab == 0, pal, func() {
 					a.toolsTab = 0
@@ -268,16 +268,29 @@ func (a *desktopApp) renderToolsPane(c *ui.Context, pal brandPalette) {
 					a.toolsTab = 1
 					a.refreshServeAsync()
 				})
+				a.renderToolTab(c, "tab-exit", iconCompass, "出口节点", a.toolsTab == 2, pal, func() {
+					a.toolsTab = 2
+					a.refreshExitNodesAsync()
+				})
+				a.renderToolTab(c, "tab-dns", iconSearch, "DNS 诊断", a.toolsTab == 3, pal, func() {
+					a.toolsTab = 3
+					a.refreshDNSStatusAsync()
+				})
 			})
 		})
 		ui.Divider(c)
 
 		ui.Scroll(c.Key("tools-scroll")).Grow(1).MinWidth(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().MinWidth(0).Padding(18, 22).Gap(16).Children(func() {
-				if a.toolsTab == 0 {
+				switch a.toolsTab {
+				case 0:
 					a.renderNetcheckTab(c, pal)
-				} else {
+				case 1:
 					a.renderServeTab(c, pal)
+				case 2:
+					a.renderExitNodeTab(c, pal)
+				case 3:
+					a.renderDNSTab(c, pal)
 				}
 			})
 		})
@@ -598,4 +611,383 @@ func formatTimeShort(iso string) string {
 		return ""
 	}
 	return t.Local().Format("2006-01-02 15:04:05")
+}
+
+// --- Exit Node Tab ---
+
+func (a *desktopApp) refreshExitNodesAsync() {
+	if a.ts == nil || a.exitBusy {
+		return
+	}
+	a.exitBusy = true
+	a.exitErr = ""
+	a.invalidate()
+	go func() {
+		nodes, err := a.ts.ExitNodes(a.ctx)
+		mygo.RunOnMain(func() {
+			a.exitBusy = false
+			if err != nil {
+				a.exitErr = err.Error()
+				a.statusText = "获取出口节点失败：" + singleLineSummary(err.Error(), 60)
+			} else {
+				a.exitNodes = nodes
+			}
+			a.invalidate()
+		})
+	}()
+}
+
+func (a *desktopApp) setExitNodeAsync(target, label string) {
+	if a.ts == nil || a.exitBusy {
+		return
+	}
+	a.exitBusy = true
+	a.exitErr = ""
+	allowLAN := a.exitAllowLAN
+	if target == "" {
+		a.statusText = "正在断开出口节点…"
+	} else {
+		a.statusText = "正在切换到出口节点：" + label + "…"
+	}
+	a.invalidate()
+	go func() {
+		err := a.ts.SetExitNode(a.ctx, target, allowLAN)
+		var nodes []tsclient.ExitNode
+		if err == nil {
+			nodes, _ = a.ts.ExitNodes(a.ctx)
+		}
+		mygo.RunOnMain(func() {
+			a.exitBusy = false
+			if err != nil {
+				a.exitErr = err.Error()
+				a.statusText = "切换出口节点失败：" + singleLineSummary(err.Error(), 60)
+			} else {
+				a.exitNodes = nodes
+				if target == "" {
+					a.statusText = "已断开出口节点，恢复本机直连出网"
+				} else {
+					a.statusText = "已连接到出口节点：" + label
+				}
+			}
+			a.invalidate()
+		})
+	}()
+}
+
+func (a *desktopApp) renderExitNodeTab(c *ui.Context, pal brandPalette) {
+	var activeNode *tsclient.ExitNode
+	for i := range a.exitNodes {
+		if a.exitNodes[i].Active {
+			activeNode = &a.exitNodes[i]
+			break
+		}
+	}
+
+	// Top status & LAN access card
+	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
+		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, "出口节点 (Exit Node)").FontSize(14).Bold().TextColor(pal.text)
+					if activeNode != nil {
+						ui.Box(c).Padding(2, 8).Radius(10).Background(pal.ok.Alpha(0.14)).Children(func() {
+							ui.Text(c, "已启用 · "+activeNode.Name).FontSize(10.5).Bold().TextColor(pal.ok)
+						})
+					} else {
+						ui.Box(c).Padding(2, 8).Radius(10).Background(pal.border.Alpha(0.7)).Children(func() {
+							ui.Text(c, "未启用（本机直连）").FontSize(10.5).TextColor(pal.muted)
+						})
+					}
+				})
+				ui.Text(c, "将本机全部外网流量经由指定 tailnet 节点转发，适合远程访问家庭网络或安全使用公共 Wi-Fi。").FontSize(12).TextColor(pal.muted).Wrap()
+			})
+			if activeNode != nil {
+				a.renderPillButton(c, "exit-disconnect", iconX, "断开出口", false, a.exitBusy, pal, func() {
+					a.setExitNodeAsync("", "")
+				})
+			}
+			a.renderIconButton(c, "exit-refresh", iconRefresh, "刷新出口节点列表", false, a.exitBusy, false, pal, a.refreshExitNodesAsync)
+		})
+
+		ui.Divider(c)
+		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, "允许访问本机局域网 (LAN)").FontSize(12.5).Bold().TextColor(pal.text)
+				ui.Text(c, "启用出口节点时仍可直接访问本地路由器、NAS 与打印机（--exit-node-allow-lan-access）。").FontSize(11).TextColor(pal.muted).Wrap()
+			})
+			allow := a.exitAllowLAN
+			if ui.Switch(c.Key("exit-allow-lan"), &allow).Changed() {
+				a.exitAllowLAN = allow
+				if activeNode != nil {
+					a.setExitNodeAsync(activeNode.IP, activeNode.Name)
+				}
+			}
+		})
+	})
+
+	if a.exitErr != "" {
+		ui.Box(c).FillWidth().Padding(12, 14).Radius(10).Background(pal.coral.Alpha(0.12)).Border(1, pal.coral.Alpha(0.35)).Children(func() {
+			ui.Text(c, "操作失败："+a.exitErr).FontSize(12).TextColor(pal.coral).Wrap()
+		})
+	}
+
+	// Exit nodes list card
+	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(10).Children(func() {
+		ui.Textf(c, "可用出口节点 (%d)", len(a.exitNodes)).FontSize(13).Bold().TextColor(pal.text)
+		if len(a.exitNodes) == 0 {
+			ui.Column(c).FillWidth().Padding(12, 6).Gap(8).Children(func() {
+				ui.Text(c, "当前 tailnet 中暂无配置为出口节点的设备。").FontSize(12.5).TextColor(pal.muted)
+				ui.Text(c, "在任意 Linux / NAS / macOS 节点运行以下命令并在 Tailscale 管理后台批准后即可在此一键切换：").FontSize(11.5).TextColor(pal.muted).Wrap()
+				const cmd = "tailscale set --advertise-exit-node"
+				ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Border(1, pal.border).Background(pal.mainBg).AlignItems(ui.Center).Gap(8).Children(func() {
+					t := ui.Text(c.Key("exit-adv-cmd"), cmd).Grow(1).MinWidth(0).FontSize(12).TextColor(pal.text).Selectable()
+					a.attachSelectCopyMenu(t, cmd, nil)
+					a.renderIconButton(c, "exit-copy-cmd", iconCopy, "复制命令", false, false, false, pal, func() {
+						mygo.Clipboard.WriteText(cmd)
+						a.statusText = "已复制命令：" + cmd
+					})
+				})
+			})
+			return
+		}
+		for i, n := range a.exitNodes {
+			n := n
+			if i > 0 {
+				ui.Divider(c)
+			}
+			ui.Row(c.Key("exit-node-"+n.ID)).FillWidth().MinWidth(0).Padding(6, 4).Gap(10).AlignItems(ui.Center).Children(func() {
+				dotCol := pal.offline
+				if n.Online {
+					dotCol = pal.ok
+				}
+				ui.Box(c).Width(9).Height(9).Radius(5).Background(dotCol)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, n.Name).FontSize(13).Bold().TextColor(pal.text).SingleLine().MaxLines(1)
+					meta := n.IP + " · " + n.OS
+					if n.City != "" || n.Country != "" {
+						loc := strings.Trim(strings.Join([]string{n.City, n.Country}, ", "), ", ")
+						meta += " · " + loc
+					}
+					ui.Text(c, meta).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).SingleLine().MaxLines(1)
+				})
+				if n.Active {
+					a.renderPillButton(c, "exit-off-"+n.ID, iconX, "断开", false, a.exitBusy, pal, func() {
+						a.setExitNodeAsync("", "")
+					})
+				} else {
+					a.renderPillButton(c, "exit-use-"+n.ID, iconCompass, "使用此节点", true, a.exitBusy || !n.Online, pal, func() {
+						target := n.IP
+						if target == "" {
+							target = n.Name
+						}
+						a.setExitNodeAsync(target, n.Name)
+					})
+				}
+			})
+		}
+	})
+}
+
+// --- DNS Diagnostics Tab ---
+
+func (a *desktopApp) refreshDNSStatusAsync() {
+	if a.ts == nil || a.dnsBusy {
+		return
+	}
+	a.dnsBusy = true
+	a.dnsErr = ""
+	a.invalidate()
+	go func() {
+		st, err := a.ts.DNSStatus(a.ctx)
+		mygo.RunOnMain(func() {
+			a.dnsBusy = false
+			if err != nil {
+				a.dnsErr = err.Error()
+				a.statusText = "获取 DNS 状态失败：" + singleLineSummary(err.Error(), 60)
+			} else {
+				a.dnsStatus = &st
+			}
+			a.invalidate()
+		})
+	}()
+}
+
+func (a *desktopApp) toggleAcceptDNSAsync(enabled bool) {
+	if a.ts == nil || a.dnsBusy {
+		return
+	}
+	a.dnsBusy = true
+	a.dnsErr = ""
+	a.statusText = "正在更新 Tailscale DNS 设置…"
+	a.invalidate()
+	go func() {
+		err := a.ts.SetAcceptDNS(a.ctx, enabled)
+		var st tsclient.DNSStatus
+		if err == nil {
+			st, _ = a.ts.DNSStatus(a.ctx)
+		}
+		mygo.RunOnMain(func() {
+			a.dnsBusy = false
+			if err != nil {
+				a.dnsErr = err.Error()
+				a.statusText = "更新 DNS 设置失败：" + singleLineSummary(err.Error(), 60)
+			} else {
+				a.dnsStatus = &st
+				if enabled {
+					a.statusText = "已开启 Tailscale DNS"
+				} else {
+					a.statusText = "已关闭 Tailscale DNS（使用系统默认 DNS）"
+				}
+			}
+			a.invalidate()
+		})
+	}()
+}
+
+func (a *desktopApp) runDNSQueryAsync() {
+	domain := strings.TrimSpace(a.dnsQueryDomain)
+	if domain == "" && a.dnsStatus != nil && a.dnsStatus.MagicDNSSuffix != "" && a.self.Name != "" {
+		domain = a.self.Name + "." + a.dnsStatus.MagicDNSSuffix
+		a.dnsQueryDomain = domain
+	}
+	if domain == "" || a.dnsQuerying {
+		return
+	}
+	a.dnsQuerying = true
+	a.invalidate()
+	go func() {
+		res := tsclient.QueryDNS(a.ctx, domain)
+		mygo.RunOnMain(func() {
+			a.dnsQuerying = false
+			a.dnsQueryResult = &res
+			a.invalidate()
+		})
+	}()
+}
+
+func (a *desktopApp) renderDNSTab(c *ui.Context, pal brandPalette) {
+	if a.dnsErr != "" {
+		ui.Box(c).FillWidth().Padding(12, 14).Radius(10).Background(pal.coral.Alpha(0.12)).Border(1, pal.coral.Alpha(0.35)).Children(func() {
+			ui.Text(c, "DNS 诊断出错："+a.dnsErr).FontSize(12).TextColor(pal.coral).Wrap()
+		})
+	}
+
+	st := a.dnsStatus
+	if st == nil {
+		ui.Row(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(10).Children(func() {
+			lbl := "正在读取 Tailscale DNS 配置…"
+			if !a.dnsBusy {
+				lbl = "点击右侧按钮读取 DNS 诊断信息"
+			}
+			ui.Text(c, lbl).Grow(1).FontSize(13).TextColor(pal.muted)
+			a.renderIconButton(c, "dns-init-refresh", iconRefresh, "刷新 DNS 状态", false, a.dnsBusy, false, pal, a.refreshDNSStatusAsync)
+		})
+		return
+	}
+
+	// 1. Compact 3-chip summary strip
+	dnsStr, dnsCol := "已关闭", pal.warn
+	if st.Enabled {
+		dnsStr, dnsCol = "已启用", pal.ok
+	}
+	magicStr, magicCol := "未启用", pal.muted
+	if st.MagicDNS {
+		magicStr = st.MagicDNSSuffix
+		if magicStr == "" {
+			magicStr = "已启用"
+		}
+		magicCol = pal.primary
+	}
+	sysNS := "系统默认"
+	sysCol := pal.text
+	if len(st.SystemNS) > 0 {
+		sysNS = st.SystemNS[0]
+		if len(st.SystemNS) > 1 {
+			sysNS += fmt.Sprintf(" (+%d)", len(st.SystemNS)-1)
+		}
+	}
+	if st.HasFakeIPNS {
+		sysCol = pal.warn
+	}
+	ui.Row(c).FillWidth().MinWidth(0).Gap(10).Children(func() {
+		a.renderStatChip(c, "dns-stat-en", "Tailscale DNS", dnsStr, "", dnsCol, pal)
+		a.renderStatChip(c, "dns-stat-magic", "MagicDNS 后缀", magicStr, "", magicCol, pal)
+		a.renderStatChip(c, "dns-stat-sys", "系统上游 DNS", sysNS, strings.Join(st.SystemNS, "\n"), sysCol, pal)
+	})
+
+	// Proxy / Fake-IP warning banner if detected
+	if st.HasFakeIPNS {
+		ui.Box(c).FillWidth().Padding(12, 14).Radius(12).Background(pal.warn.Alpha(0.12)).Border(1, pal.warn.Alpha(0.4)).Children(func() {
+			ui.Text(c, "提示：检测到系统 DNS 包含 198.18.x.x（常见于 Clash / Surge Fake-IP 模式）。若 *.ts.net 域名无法访问，请在代理软件中将 *.ts.net 与 100.64.0.0/10 加入直连/跳过规则。").FontSize(12).TextColor(pal.warn).Wrap()
+		})
+	}
+
+	// 2. Interactive domain resolution test card
+	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, "域名解析测试与代理劫持检测").FontSize(14).Bold().TextColor(pal.text)
+				ui.Text(c, "输入任意 .ts.net 内网域名或公网域名，检测本机实际解析结果、耗时与是否命中 Fake-IP。").FontSize(12).TextColor(pal.muted).Wrap()
+			})
+			a.renderIconButton(c, "dns-refresh", iconRefresh, "刷新 DNS 状态", false, a.dnsBusy, false, pal, a.refreshDNSStatusAsync)
+		})
+
+		ph := "输入域名（留空将自动测试本机 MagicDNS 域名）…"
+		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c.Key("dns-query-input"), &a.dnsQueryDomain).
+				Grow(1).MinWidth(0).
+				Placeholder(ph).
+				OnSubmit(a.runDNSQueryAsync)
+			qLbl := "测试解析"
+			if a.dnsQuerying {
+				qLbl = "解析中…"
+			}
+			a.renderPillButton(c, "dns-query-btn", iconSearch, qLbl, true, a.dnsQuerying, pal, a.runDNSQueryAsync)
+		})
+
+		if res := a.dnsQueryResult; res != nil {
+			ms := float64(res.Latency.Microseconds()) / 1000.0
+			ui.Column(c).FillWidth().Padding(10, 12).Radius(10).Border(1, pal.border).Background(pal.mainBg).Gap(6).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, res.Domain).FontSize(12.5).Bold().TextColor(pal.text).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
+					ui.Textf(c, "%.1f ms", ms).FontSize(11).Bold().FontFeatures("tnum").TextColor(pal.muted)
+				})
+				if res.Err != "" {
+					ui.Text(c, "解析失败："+res.Err).FontSize(12).TextColor(pal.coral).Wrap()
+				} else {
+					ipLine := strings.Join(res.IPs, "  /  ")
+					t := ui.Text(c.Key("dns-res-ips"), ipLine).FontSize(12).FontFeatures("tnum").TextColor(pal.ok).Wrap().Selectable()
+					a.attachSelectCopyMenu(t, ipLine, nil)
+					if res.FakeIP {
+						ui.Text(c, "警告：解析结果命中 198.18.0.0/15（代理 Fake-IP）。如果是 .ts.net 域名，说明被本地代理劫持，需在代理规则中放行 *.ts.net。").FontSize(11.5).TextColor(pal.warn).Wrap()
+					}
+				}
+			})
+		}
+	})
+
+	// 3. Detailed DNS configuration & toggle card
+	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "Tailscale DNS 配置详情").FontSize(13).Bold().TextColor(pal.text)
+			ui.Spacer(c)
+			ui.Text(c, "接受 Tailscale DNS").FontSize(11.5).TextColor(pal.muted)
+			acc := st.Enabled
+			if ui.Switch(c.Key("dns-accept-switch"), &acc).Changed() && !a.dnsBusy {
+				a.toggleAcceptDNSAsync(acc)
+			}
+		})
+		a.renderKVRow(c, "MagicDNS", magicStr, pal.primary, pal)
+		a.renderKVRow(c, "搜索域", joinOrDash(st.SearchDomains), pal.text, pal)
+		a.renderKVRow(c, "Split DNS", joinOrDash(st.SplitRoutes), pal.text, pal)
+		a.renderKVRow(c, "上游解析器", joinOrDash(st.Resolvers), pal.text, pal)
+		a.renderKVRow(c, "系统 DNS", joinOrDash(st.SystemNS), sysCol, pal)
+	})
+}
+
+func joinOrDash(items []string) string {
+	if len(items) == 0 {
+		return "（默认 / 无自定义）"
+	}
+	return strings.Join(items, "\n")
 }
