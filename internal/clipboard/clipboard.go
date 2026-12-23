@@ -62,14 +62,36 @@ func HashBytes(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Timing records per-stage latency in milliseconds across sender and receiver.
+// All durations are measured with monotonic clocks on each host (immune to clock skew).
+type Timing struct {
+	ReadMs    int64 `json:"read_ms,omitempty"`     // sender: OS clipboard read + PNG conversion
+	PeersMs   int64 `json:"peers_ms,omitempty"`    // sender: resolving online peers
+	EncodeMs  int64 `json:"encode_ms,omitempty"`   // sender: SHA-256 + base64/payload encoding
+	RecvMs    int64 `json:"recv_ms,omitempty"`     // receiver: HTTP body transfer + JSON/base64 decode + hash verify
+	WriteMs   int64 `json:"write_ms,omitempty"`    // receiver: OS clipboard write (+ Windows pngToDIB)
+	PushRTTMs int64 `json:"push_rtt_ms,omitempty"` // sender-only: total fanout HTTP round-trip time
+}
+
+// HasData reports whether any timing stage was recorded.
+func (t Timing) HasData() bool {
+	return t.ReadMs > 0 || t.PeersMs > 0 || t.EncodeMs > 0 || t.RecvMs > 0 || t.WriteMs > 0 || t.PushRTTMs > 0
+}
+
+// TotalMs returns the sum of sender + receiver stages for a synced entry.
+func (t Timing) TotalMs() int64 {
+	return t.ReadMs + t.PeersMs + t.EncodeMs + t.RecvMs + t.WriteMs
+}
+
 // Payload is the JSON wire format exchanged over POST/GET /api/v1/clipboard.
 type Payload struct {
 	ID      string      `json:"id"`
 	Type    ContentType `json:"type"`
-	Content string      `json:"content"` // text: UTF-8 string; image: base64-encoded PNG
-	Hash    string      `json:"hash"`    // SHA-256 hex of raw bytes
-	Origin  string      `json:"origin"`  // originating tailnet device name
-	TS      int64       `json:"ts"`      // Unix milliseconds
+	Content string      `json:"content"`          // text: UTF-8 string; image: base64-encoded PNG
+	Hash    string      `json:"hash"`             // SHA-256 hex of raw bytes
+	Origin  string      `json:"origin"`           // originating tailnet device name
+	TS      int64       `json:"ts"`               // Unix milliseconds
+	Timing  *Timing     `json:"timing,omitempty"` // optional per-stage latency breakdown
 }
 
 // EncodePayload converts an Item into a wire Payload.

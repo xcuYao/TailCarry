@@ -374,6 +374,10 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, idx int, e clipbo
 			}
 			meta := fmt.Sprintf("%s · %s · %s", originLbl, fmtBytes(int64(e.Size)), formatRelativeTime(e.Timestamp))
 			ui.Text(c, meta).FontSize(11).TextColor(pal.muted)
+
+			if timingLine := formatClipTiming(e); timingLine != "" {
+				ui.Text(c, timingLine).FontSize(10).TextColor(pal.muted).Wrap()
+			}
 		})
 
 		// Right action icons: Copy to local, Push to peers, Delete
@@ -401,6 +405,34 @@ func clipTextPreview(s string, maxRunes int) string {
 		return string(r[:maxRunes]) + "…"
 	}
 	return s
+}
+
+func formatClipTiming(e clipboard.HistoryEntry) string {
+	t := e.Timing
+	if !t.HasData() {
+		return ""
+	}
+	var parts []string
+	if e.Local {
+		parts = append(parts, fmt.Sprintf("读取 %dms", t.ReadMs))
+		if t.PeersMs > 0 {
+			parts = append(parts, fmt.Sprintf("查设备 %dms", t.PeersMs))
+		}
+		parts = append(parts, fmt.Sprintf("编码 %dms", t.EncodeMs))
+		if t.PushRTTMs > 0 {
+			parts = append(parts, fmt.Sprintf("推送RTT %dms", t.PushRTTMs))
+		}
+		return "耗时：" + strings.Join(parts, " · ")
+	}
+	// Remote received entry: show full end-to-end breakdown.
+	parts = append(parts, fmt.Sprintf("对端读/转 %dms", t.ReadMs))
+	if t.PeersMs > 0 {
+		parts = append(parts, fmt.Sprintf("查设备 %dms", t.PeersMs))
+	}
+	parts = append(parts, fmt.Sprintf("编码 %dms", t.EncodeMs))
+	parts = append(parts, fmt.Sprintf("传输解码 %dms", t.RecvMs))
+	parts = append(parts, fmt.Sprintf("本机写入 %dms", t.WriteMs))
+	return fmt.Sprintf("总耗时 %dms（%s）", t.TotalMs(), strings.Join(parts, " · "))
 }
 
 func formatRelativeTime(t time.Time) string {

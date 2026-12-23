@@ -20,6 +20,7 @@ type HistoryEntry struct {
 	Width     int
 	Height    int
 	Timestamp time.Time
+	Timing    Timing
 }
 
 // History stores the most recent clipboard entries in memory (newest first).
@@ -110,4 +111,17 @@ func (h *History) Clear() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.entries = nil
+}
+
+// UpdateTiming updates timing stats for an existing history entry by ID.
+func (h *History) UpdateTiming(id string, fn func(*Timing)) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := range h.entries {
+		if h.entries[i].ID == id {
+			fn(&h.entries[i].Timing)
+			return true
+		}
+	}
+	return false
 }

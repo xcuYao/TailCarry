@@ -253,7 +253,9 @@ func (s *Syncer) pollOnce(ctx context.Context) {
 	s.lastChangeCount = cc
 	s.mu.Unlock()
 
+	readStart := time.Now()
 	it, err := readWithRetry(s.backend, maxImg)
+	readMs := time.Since(readStart).Milliseconds()
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrSensitive):
@@ -268,6 +270,7 @@ func (s *Syncer) pollOnce(ctx context.Context) {
 		return
 	}
 
+	encStart := time.Now()
 	hash := it.Hash()
 	s.mu.Lock()
 	if s.lastRemoteHash != "" && hash == s.lastRemoteHash {
@@ -282,6 +285,9 @@ func (s *Syncer) pollOnce(ctx context.Context) {
 
 	origin := s.resolveSelfName(ctx)
 	payload := s.newLocalPayload(origin, it)
+	encodeMs := time.Since(encStart).Milliseconds()
+	timing := Timing{ReadMs: readMs, EncodeMs: encodeMs}
+	payload.Timing = &timing
 
 	s.history.Add(HistoryEntry{
 		ID:        payload.ID,
@@ -291,6 +297,7 @@ func (s *Syncer) pollOnce(ctx context.Context) {
 		Origin:    origin,
 		Local:     true,
 		Timestamp: time.UnixMilli(payload.TS),
+		Timing:    timing,
 	})
 	s.emit(SyncEvent{Kind: "history", Origin: origin, Type: it.Type, Size: len(it.Data)})
 
@@ -309,9 +316,14 @@ func (s *Syncer) pollOnce(ctx context.Context) {
 
 	go func() {
 		defer fcancel()
-		res := s.fanout(fctx, payload)
+		res, peersMs, rttMs := s.fanoutTimed(fctx, payload)
+		s.history.UpdateTiming(payload.ID, func(t *Timing) {
+			t.PeersMs = peersMs
+			t.PushRTTMs = rttMs
+		})
 		if len(res.SentPeers) > 0 {
-			s.printf("clipboard: pushed %s to %d peer(s)", it.LogSummary(), len(res.SentPeers))
+			s.printf("clipboard: pushed %s to %d peer(s) (read=%dms peers=%dms enc=%dms rtt=%dms)",
+				it.LogSummary(), len(res.SentPeers), readMs, peersMs, encodeMs, rttMs)
 			s.emit(SyncEvent{
 				Kind:      "pushed",
 				Type:      it.Type,
@@ -342,7 +354,9 @@ func (s *Syncer) ReceivePayload(ctx context.Context, peer tsclient.Peer, p Paylo
 		return nil
 	}
 
+	decodeStart := time.Now()
 	it, err := p.DecodeItem(maxImg)
+	decodeMs := time.Since(decodeStart).Milliseconds()
 	if err != nil {
 		return err
 	}
@@ -368,14 +382,23 @@ func (s *Syncer) ReceivePayload(ctx context.Context, peer tsclient.Peer, p Paylo
 	}
 	s.mu.Unlock()
 
+	writeStart := time.Now()
 	if err := writeWithRetry(s.backend, it); err != nil {
 		s.printf("clipboard: write from %s failed (%s): %v", peer.Name, it.LogSummary(), err)
 		return err
 	}
+	writeMs := time.Since(writeStart).Milliseconds()
 
 	s.mu.Lock()
 	s.lastChangeCount = s.backend.ChangeCount()
 	s.mu.Unlock()
+
+	var timing Timing
+	if p.Timing != nil {
+		timing = *p.Timing
+	}
+	timing.RecvMs += decodeMs
+	timing.WriteMs = writeMs
 
 	origin := p.Origin
 	if origin == "" {
@@ -397,8 +420,10 @@ func (s *Syncer) ReceivePayload(ctx context.Context, peer tsclient.Peer, p Paylo
 		Origin:    origin,
 		Local:     false,
 		Timestamp: ts,
+		Timing:    timing,
 	})
-	s.printf("clipboard: received from %s (%s)", origin, it.LogSummary())
+	s.printf("clipboard: received from %s (%s, total=%dms read=%dms peers=%dms enc=%dms recv=%dms write=%dms)",
+		origin, it.LogSummary(), timing.TotalMs(), timing.ReadMs, timing.PeersMs, timing.EncodeMs, timing.RecvMs, timing.WriteMs)
 	s.emit(SyncEvent{Kind: "received", Origin: origin, Type: it.Type, Size: len(it.Data)})
 	return nil
 }
@@ -431,12 +456,22 @@ func (s *Syncer) PushNow(ctx context.Context) (PushResult, error) {
 		return PushResult{}, ErrUnsupported
 	}
 	maxImg := s.MaxImageBytes()
+	readStart := time.Now()
 	it, err := readWithRetry(s.backend, maxImg)
+	readMs := time.Since(readStart).Milliseconds()
 	if err != nil {
 		return PushResult{}, err
 	}
+	encStart := time.Now()
 	origin := s.resolveSelfName(ctx)
 	payload := s.newLocalPayload(origin, it)
+	encodeMs := time.Since(encStart).Milliseconds()
+	timing := Timing{ReadMs: readMs, EncodeMs: encodeMs}
+	payload.Timing = &timing
+
+	res, peersMs, rttMs := s.fanoutTimed(ctx, payload)
+	timing.PeersMs = peersMs
+	timing.PushRTTMs = rttMs
 
 	s.history.Add(HistoryEntry{
 		ID:        payload.ID,
@@ -446,9 +481,9 @@ func (s *Syncer) PushNow(ctx context.Context) (PushResult, error) {
 		Origin:    origin,
 		Local:     true,
 		Timestamp: time.UnixMilli(payload.TS),
+		Timing:    timing,
 	})
 
-	res := s.fanout(ctx, payload)
 	res.Item = it
 	s.emit(SyncEvent{
 		Kind:      "pushed",
@@ -501,9 +536,17 @@ func (s *Syncer) PushHistory(ctx context.Context, id string) (PushResult, error)
 		return PushResult{}, err
 	}
 	it := Item{Type: entry.Type, Data: entry.Data}
+	encStart := time.Now()
 	origin := s.resolveSelfName(ctx)
 	payload := s.newLocalPayload(origin, it)
-	res := s.fanout(ctx, payload)
+	encodeMs := time.Since(encStart).Milliseconds()
+	payload.Timing = &Timing{EncodeMs: encodeMs}
+	res, peersMs, rttMs := s.fanoutTimed(ctx, payload)
+	s.history.UpdateTiming(entry.ID, func(t *Timing) {
+		t.EncodeMs = encodeMs
+		t.PeersMs = peersMs
+		t.PushRTTMs = rttMs
+	})
 	res.Item = it
 	s.emit(SyncEvent{
 		Kind:      "pushed",
@@ -602,19 +645,31 @@ func (s *Syncer) onlinePeers(ctx context.Context) []tsclient.Peer {
 	return online
 }
 
-func (s *Syncer) fanout(ctx context.Context, p Payload) PushResult {
+func (s *Syncer) fanoutTimed(ctx context.Context, p Payload) (PushResult, int64, int64) {
 	if s.pusher == nil {
-		return PushResult{}
+		return PushResult{}, 0, 0
 	}
+	peersStart := time.Now()
 	peers := s.onlinePeers(ctx)
+	peersMs := time.Since(peersStart).Milliseconds()
 	if len(peers) == 0 {
-		return PushResult{}
+		return PushResult{}, peersMs, 0
 	}
+	// Attach peersMs to the outbound payload timing so the receiver sees it too.
+	if p.Timing != nil {
+		tCopy := *p.Timing
+		tCopy.PeersMs = peersMs
+		p.Timing = &tCopy
+	} else {
+		p.Timing = &Timing{PeersMs: peersMs}
+	}
+
 	timeout := 5 * time.Second
 	if p.Type == TypeImage {
 		timeout = 15 * time.Second
 	}
 
+	pushStart := time.Now()
 	var (
 		wg     sync.WaitGroup
 		mu     sync.Mutex
@@ -638,7 +693,7 @@ func (s *Syncer) fanout(ctx context.Context, p Payload) PushResult {
 		}(peer)
 	}
 	wg.Wait()
-	return result
+	return result, peersMs, time.Since(pushStart).Milliseconds()
 }
 
 // idRing is a bounded FIFO set of recently seen event IDs.

@@ -230,6 +230,7 @@ func (s *Server) handleClipboardPush(w http.ResponseWriter, r *http.Request) {
 	if maxBytes <= 0 {
 		maxBytes = (20 << 20) * 4 / 3 + (64 << 10)
 	}
+	recvStart := time.Now()
 	var payload clipboard.Payload
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	if err := dec.Decode(&payload); err != nil {
@@ -241,6 +242,10 @@ func (s *Server) handleClipboardPush(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid clipboard payload")
 		return
 	}
+	if payload.Timing == nil {
+		payload.Timing = &clipboard.Timing{}
+	}
+	payload.Timing.RecvMs += time.Since(recvStart).Milliseconds()
 	if err := s.Clipboard.ReceivePayload(r.Context(), peer, payload); err != nil {
 		switch {
 		case errors.Is(err, clipboard.ErrDisabled), errors.Is(err, clipboard.ErrUnsupported):

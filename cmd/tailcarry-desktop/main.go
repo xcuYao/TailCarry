@@ -42,7 +42,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.11.1"
+var version = "0.11.2"
 
 const (
 	paneChat      = "chat"
