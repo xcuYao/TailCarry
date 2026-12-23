@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-cli-and-windows:
+  build-windows:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -25,10 +25,10 @@ jobs:
           go vet ./...
           go test ./... -race
 
-      - name: Build CLI & Windows desktop
+      - name: Build Windows desktop
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          make VERSION="$VERSION" dist
+          mkdir -p dist
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build \
             -ldflags "-s -w -X main.version=${VERSION} -H=windowsgui" \
             -o dist/tailcarry-desktop-windows-amd64.exe ./cmd/tailcarry-desktop
@@ -37,11 +37,11 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cli-and-windows
+          name: windows-desktop
           path: dist/*
 
   build-macos-dmg:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,28 +51,24 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build macOS desktop DMGs
+      - name: Build macOS Apple Silicon DMG
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p dist
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build \
             -ldflags "-s -w -X main.version=${VERSION}" \
             -o dist/tailcarry-desktop-darwin-arm64 ./cmd/tailcarry-desktop
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build \
-            -ldflags "-s -w -X main.version=${VERSION}" \
-            -o dist/tailcarry-desktop-darwin-amd64 ./cmd/tailcarry-desktop
           bash scripts/package-macos-dmg.sh dist/tailcarry-desktop-darwin-arm64 dist/tailcarry-desktop-macos-arm64.dmg "$VERSION"
-          bash scripts/package-macos-dmg.sh dist/tailcarry-desktop-darwin-amd64 dist/tailcarry-desktop-macos-amd64.dmg "$VERSION"
           ls -lh dist/
 
-      - name: Upload macOS DMGs & updater binaries
+      - name: Upload macOS DMG & updater binary
         uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
           path: dist/*
 
   release:
-    needs: [build-cli-and-windows, build-macos-dmg]
+    needs: [build-windows, build-macos-dmg]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts

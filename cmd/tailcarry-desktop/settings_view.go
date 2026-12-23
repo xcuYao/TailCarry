@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	githubRepoURL     = "https://github.com/xcuYao/tailcarry"
-	githubReleasesURL = "https://github.com/xcuYao/tailcarry/releases"
-	githubIssuesURL   = "https://github.com/xcuYao/tailcarry/issues"
+	githubRepoURL     = "https://github.com/xcuYao/TailCarry"
+	githubReleasesURL = "https://github.com/xcuYao/TailCarry/releases"
+	githubIssuesURL   = "https://github.com/xcuYao/TailCarry/issues"
 )
 
 func (a *desktopApp) pickInboxDirectory() {
@@ -85,7 +85,6 @@ func (a *desktopApp) applyNewInbox(dir string, saveCustom bool) {
 		a.history = nil
 	}
 	a.startEventWatcher()
-	a.needScrollBottom = true
 	a.statusText = "收件箱路径已更新为：" + abs
 	a.invalidate()
 }
@@ -94,9 +93,6 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).Children(func() {
-			a.renderIconButton(c, "settings-back", iconArrowLeft, "返回聊天", false, false, false, pal, func() {
-				a.activePane = paneChat
-			})
 			ui.Text(c, "设置").FontSize(16).Bold().TextColor(pal.text)
 		})
 		ui.Divider(c)
@@ -149,7 +145,7 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 						}
 						ui.Column(c).Grow(1).Gap(3).Children(func() {
 							ui.Textf(c, "TailCarry  v%s", version).FontSize(15).Bold().TextColor(pal.text)
-							verDesc := "基于本机 Tailscale 的点对点文件与消息互传工具"
+							verDesc := "基于本机 Tailscale 的跨设备剪贴板同步、文件快传与网络工具箱"
 							if a.availableUpdate != nil {
 								verDesc = fmt.Sprintf("发现新版本 %s，可一键下载并自动替换重启", a.availableUpdate.TagName)
 							}

@@ -10,7 +10,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"tailcarry/internal/clipboard"
@@ -98,15 +97,6 @@ func TestEndToEndSenderToPeerAPI(t *testing.T) {
 	h, err := cli.Probe(ctx, target)
 	if err != nil || h.App != "tsdrop" || h.Name != "mac" {
 		t.Fatalf("Probe = (%+v, %v)", h, err)
-	}
-
-	// Message
-	if _, err := cli.SendMessage(ctx, target, "你好 tsdrop"); err != nil {
-		t.Fatalf("SendMessage: %v", err)
-	}
-	mlog, err := os.ReadFile(filepath.Join(dir, "messages.log"))
-	if err != nil || !strings.Contains(string(mlog), "你好 tsdrop") {
-		t.Fatalf("messages.log unexpected: %q (%v)", string(mlog), err)
 	}
 
 	// File

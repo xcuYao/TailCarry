@@ -193,37 +193,31 @@ func (a *desktopApp) thumbForClip(e clipboard.HistoryEntry) *ui.Bitmap {
 
 func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
-		// Header
-		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).Children(func() {
-			a.renderIconButton(c, "clip-back", iconArrowLeft, "返回聊天", false, false, false, pal, func() {
-				a.activePane = paneChat
-			})
-			ui.Textf(c, "剪贴板历史 (%d/%d)", len(a.clipHistory), clipboard.DefaultHistoryLimit).FontSize(16).Bold().TextColor(pal.text)
+		// Header: Title + Inline Enable Switch + Mode Switcher + Actions
+		ui.Row(c).FillWidth().MinWidth(0).Padding(14, 20).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, "剪贴板同步").FontSize(16).Bold().TextColor(pal.text)
 
-			// Sync status badge -> jump to Settings
-			badgeLbl := "未开启"
-			badgeBg := pal.cardBg
-			badgeFg := pal.muted
-			if !clipboard.Supported() {
-				badgeLbl = "不支持"
-			} else if a.clipCfg.Enabled {
-				if a.clipCfg.EffectiveMode() == config.ClipboardModeManual {
-					badgeLbl = "手动模式"
-					badgeBg = pal.soft
-					badgeFg = pal.primary
-				} else {
-					badgeLbl = "自动同步中"
-					badgeBg = pal.ok.Alpha(0.14)
-					badgeFg = pal.ok
+			if clipboard.Supported() {
+				enabled := a.clipCfg.Enabled
+				if ui.Switch(c.Key("clip-hdr-enabled"), &enabled).Changed() {
+					a.setClipboardEnabled(enabled)
 				}
+				if a.clipCfg.Enabled {
+					mode := a.clipCfg.EffectiveMode()
+					ui.Row(c).Padding(2).Radius(9).Background(pal.cardBg).Border(1, pal.border).Gap(2).Children(func() {
+						a.renderModeChip(c, "clip-mode-auto", "自动同步", mode == config.ClipboardModeAuto, pal, func() {
+							a.setClipboardMode(config.ClipboardModeAuto)
+						})
+						a.renderModeChip(c, "clip-mode-manual", "手动推送", mode == config.ClipboardModeManual, pal, func() {
+							a.setClipboardMode(config.ClipboardModeManual)
+						})
+					})
+				}
+			} else {
+				ui.Box(c).Padding(3, 9).Radius(10).Background(pal.cardBg).Children(func() {
+					ui.Text(c, "当前平台不支持").FontSize(11).TextColor(pal.warn)
+				})
 			}
-			badge := ui.Box(c.Key("clip-status-badge")).Padding(3, 9).Radius(10).Background(badgeBg).Tooltip("点击前往设置页修改剪贴板同步开关")
-			if badge.Clicked() {
-				a.activePane = paneSettings
-			}
-			badge.Children(func() {
-				ui.Text(c, badgeLbl).FontSize(11).Bold().TextColor(badgeFg)
-			})
 
 			ui.Spacer(c)
 
@@ -245,7 +239,7 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 
 		// Search & filter bar
 		ui.Row(c).FillWidth().Padding(10, 20).AlignItems(ui.Center).Gap(8).Background(pal.sidebarBg).Children(func() {
-			ui.TextInput(c.Key("clip-search-input"), &a.clipSearch).Grow(1).MinWidth(140).Placeholder("搜索文字历史…")
+			ui.TextInput(c.Key("clip-search-input"), &a.clipSearch).Grow(1).MinWidth(140).Placeholder("搜索历史记录…")
 			filters := []struct {
 				id    string
 				label string
@@ -276,6 +270,7 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 					ui.Text(c, f.label).FontSize(12).Bold().TextColor(fg)
 				})
 			}
+			ui.Textf(c, "最近 %d/%d 条", len(a.clipHistory), clipboard.DefaultHistoryLimit).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).Shrink(0)
 		})
 		ui.Divider(c)
 
@@ -327,6 +322,24 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 			ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
 			ui.Text(c, "点击卡片即可复制回本机剪贴板").FontSize(11).TextColor(pal.muted).Shrink(0)
 		})
+	})
+}
+
+func (a *desktopApp) renderModeChip(c *ui.Context, key, label string, active bool, pal brandPalette, onClick func()) {
+	chip := ui.Box(c.Key(key)).Padding(4, 10).Radius(7)
+	fg := pal.muted
+	if active {
+		chip.Background(pal.primary)
+		fg = pal.primaryText
+	} else if chip.Hovered() {
+		chip.Background(pal.soft)
+		fg = pal.text
+	}
+	if chip.Clicked() && !active {
+		onClick()
+	}
+	chip.Children(func() {
+		ui.Text(c, label).FontSize(11).Bold().TextColor(fg)
 	})
 }
 

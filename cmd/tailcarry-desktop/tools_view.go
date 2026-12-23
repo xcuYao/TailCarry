@@ -248,32 +248,32 @@ func (a *desktopApp) openPeerSSH(p peerItem) {
 
 func (a *desktopApp) renderToolsPane(c *ui.Context, pal brandPalette) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
-		// Header with Back + Tabs
+		// Header with Tabs
 		ui.Row(c).FillWidth().MinWidth(0).Padding(14, 20).AlignItems(ui.Center).Gap(12).Children(func() {
-			a.renderIconButton(c, "tools-back", iconArrowLeft, "返回聊天", false, false, false, pal, func() {
-				a.activePane = paneChat
-			})
-			ui.Text(c, "Tailscale 工具箱").FontSize(16).Bold().TextColor(pal.text)
+			ui.Text(c, "设备与工具").FontSize(16).Bold().TextColor(pal.text)
 			ui.Spacer(c)
 
-			// Tab switcher (4 compact tabs)
+			// Tab switcher (5 compact tabs: Devices + 4 Tailscale tools)
 			ui.Row(c).Padding(3).Radius(10).Background(pal.cardBg).Border(1, pal.border).Gap(3).Children(func() {
-				a.renderToolTab(c, "tab-netcheck", iconActivity, "网络体检", a.toolsTab == 0, pal, func() {
+				a.renderToolTab(c, "tab-devices", iconGauge, "在线设备", a.toolsTab == 0, pal, func() {
 					a.toolsTab = 0
+				})
+				a.renderToolTab(c, "tab-netcheck", iconActivity, "网络体检", a.toolsTab == 1, pal, func() {
+					a.toolsTab = 1
 					if a.netcheckReport == nil && !a.netcheckRunning {
 						a.runNetcheckAsync()
 					}
 				})
-				a.renderToolTab(c, "tab-serve", iconGlobe, "服务共享", a.toolsTab == 1, pal, func() {
-					a.toolsTab = 1
+				a.renderToolTab(c, "tab-serve", iconGlobe, "服务共享", a.toolsTab == 2, pal, func() {
+					a.toolsTab = 2
 					a.refreshServeAsync()
 				})
-				a.renderToolTab(c, "tab-exit", iconCompass, "出口节点", a.toolsTab == 2, pal, func() {
-					a.toolsTab = 2
+				a.renderToolTab(c, "tab-exit", iconCompass, "出口节点", a.toolsTab == 3, pal, func() {
+					a.toolsTab = 3
 					a.refreshExitNodesAsync()
 				})
-				a.renderToolTab(c, "tab-dns", iconSearch, "DNS 诊断", a.toolsTab == 3, pal, func() {
-					a.toolsTab = 3
+				a.renderToolTab(c, "tab-dns", iconSearch, "DNS 诊断", a.toolsTab == 4, pal, func() {
+					a.toolsTab = 4
 					a.refreshDNSStatusAsync()
 				})
 			})
@@ -284,12 +284,14 @@ func (a *desktopApp) renderToolsPane(c *ui.Context, pal brandPalette) {
 			ui.Column(c).FillWidth().MinWidth(0).Padding(18, 22).Gap(16).Children(func() {
 				switch a.toolsTab {
 				case 0:
-					a.renderNetcheckTab(c, pal)
+					a.renderDevicesTab(c, pal)
 				case 1:
-					a.renderServeTab(c, pal)
+					a.renderNetcheckTab(c, pal)
 				case 2:
-					a.renderExitNodeTab(c, pal)
+					a.renderServeTab(c, pal)
 				case 3:
+					a.renderExitNodeTab(c, pal)
+				case 4:
 					a.renderDNSTab(c, pal)
 				}
 			})
@@ -298,8 +300,93 @@ func (a *desktopApp) renderToolsPane(c *ui.Context, pal brandPalette) {
 		// Footer status bar
 		ui.Row(c).FillWidth().MinWidth(0).Padding(5, 18, 8, 18).Gap(12).AlignItems(ui.Center).Background(pal.sidebarBg).Children(func() {
 			ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
-			ui.Text(c, "Tailscale CLI Toolbox").FontSize(11).TextColor(pal.muted).Shrink(0)
+			ui.Text(c, "Tailscale 设备与诊断工具").FontSize(11).TextColor(pal.muted).Shrink(0)
 		})
+	})
+}
+
+func (a *desktopApp) renderDevicesTab(c *ui.Context, pal brandPalette) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Textf(c, "Tailnet 设备 (%d 台)", len(a.peers)).FontSize(14).Bold().TextColor(pal.text)
+		ui.Spacer(c)
+		pingLbl := "全员测速"
+		if a.pingingAll {
+			pingLbl = "测速中…"
+		}
+		a.renderPillButton(c, "dev-ping-all", iconGauge, pingLbl, false, a.pingingAll, pal, a.pingAllOnlineAsync)
+		refLbl := "刷新"
+		if a.refreshing {
+			refLbl = "刷新中…"
+		}
+		a.renderPillButton(c, "dev-refresh", iconRefresh, refLbl, true, a.refreshing, pal, a.refreshPeersAsync)
+	})
+
+	if len(a.peers) == 0 {
+		ui.Column(c).FillWidth().Padding(40, 20).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "暂无其他 Tailnet 设备").FontSize(13).TextColor(pal.muted)
+		})
+		return
+	}
+
+	ui.Column(c).FillWidth().Gap(8).Children(func() {
+		for _, p := range a.peers {
+			p := p
+			showDetail := a.detailPeer == p.Name
+			ui.Column(c.Key("dev-card-"+p.Name)).FillWidth().Radius(12).Border(1, pal.border).Background(pal.cardBg).Children(func() {
+				ui.Row(c).FillWidth().Padding(12, 14).AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Box(c).Width(9).Height(9).Radius(5).Background(peerDotColor(p, pal))
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+							ui.Text(c, p.Name).FontSize(13).Bold().TextColor(pal.text)
+							lbl, col := peerBadge(p, pal)
+							ui.Box(c).Padding(2, 7).Radius(9).Background(col.Alpha(0.14)).Children(func() {
+								ui.Text(c, lbl).FontSize(10).Bold().TextColor(col)
+							})
+						})
+						ip, _ := p.PrimaryIP()
+						sub := fmt.Sprintf("%s · %s", p.OS, ip)
+						if ps, ok := a.pingResults[p.Name]; ok && (ps.Done || ps.Loading) {
+							sub += " · " + formatPingLong(ps)
+						} else if p.CurAddr != "" {
+							sub += " · P2P 直连"
+						} else if p.Relay != "" {
+							sub += fmt.Sprintf(" · DERP(%s)", p.Relay)
+						}
+						ui.Text(c, sub).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).SingleLine().MaxLines(1)
+					})
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+						if p.Ready {
+							a.renderIconButton(c, "dev-send-"+p.Name, iconFolder, "向此设备传文件", false, false, false, pal, func() {
+								a.selected = p.Name
+								a.activePane = paneFiles
+							})
+						}
+						if p.Online {
+							ps := a.pingResults[p.Name]
+							a.renderIconButton(c, "dev-ping-"+p.Name, iconGauge, "测速", false, ps.Loading, false, pal, func() {
+								a.pingOneAsync(p)
+							})
+						}
+						if p.Online && !strings.EqualFold(p.OS, "windows") {
+							a.renderIconButton(c, "dev-ssh-"+p.Name, iconTerminal, "SSH 连接", false, false, false, pal, func() {
+								a.openPeerSSH(p)
+							})
+						}
+						a.renderIconButton(c, "dev-info-"+p.Name, iconInfo, "节点深度详情", showDetail, false, false, pal, func() {
+							if a.detailPeer == p.Name {
+								a.detailPeer = ""
+							} else {
+								a.detailPeer = p.Name
+								a.loadPeerDetailAsync(p)
+							}
+						})
+					})
+				})
+				if showDetail {
+					a.renderPeerDetailDrawer(c, p, pal)
+				}
+			})
+		}
 	})
 }
 

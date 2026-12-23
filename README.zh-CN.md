@@ -6,110 +6,71 @@
   </picture>
 </p>
 
-# TailCarry
+<h1 align="center">TailCarry</h1>
 
-[English](./README.md) | **简体中文**
+<p align="center">
+  <strong>基于 Tailscale 的 macOS / Windows 跨设备剪贴板同步、文件快传与网络工具箱。</strong>
+</p>
 
-在**同一个 Tailscale 网络（tailnet）**内的设备（macOS / Windows / Linux）之间互发**文件**和**文字消息**。*（原名 `tsdrop`）*
+<p align="center">
+  <a href="./README.md">English</a> | <strong>简体中文</strong>
+</p>
 
-- **依赖本机已安装并登录的 Tailscale**，不内置、不分发 Tailscale 安装包。
-- **支持跨账号与标签设备互传**：同一 tailnet 下不同账号或打了 `tag:*` 标签的服务器都可以直接互发（弥补 Taildrop 仅限同一用户的限制）。
-- **原生桌面版（`tailcarry-desktop`）**：基于 [MyGo](https://mygo.run) 的纯 Go 原生 GPU 桌面应用（macOS 走 Metal，Windows 走 Direct3D 11，无 WebView/Electron），支持菜单栏/系统托盘常驻、原生文件拖拽、剪贴板粘贴截图、Tailscale 工具箱（网络体检 / 内网共享 / SSH / 节点详情）与系统通知。
-- **命令行 / 本地网页版（`tailcarry`）**：单文件后台服务，适合无桌面 Linux 服务器（文件自动落盘到 `~/tailcarry-inbox/`，消息追加写入 `messages.log`），也支持桌面浏览器界面（`http://127.0.0.1:7798`）。
+---
 
-## 下载
+**TailCarry** 是一款轻量、零 CGO 的纯 Go 原生桌面工具，直接复用本机已安装的 [Tailscale](https://tailscale.com) 网络。无需中心服务器、不塞 Electron（单包约 17 MB）、免手动配对，同 tailnet 内设备通过 WireGuard 点对点加密直连。
 
-各平台预编译二进制可在 [GitHub Releases](https://github.com/xcuYao/tailcarry/releases/latest) 直接下载：
+## 核心功能
 
-- **原生桌面版**：`tailcarry-desktop-macos-arm64.dmg`（Apple Silicon / M 芯片）、`tailcarry-desktop-macos-amd64.dmg`（Intel Mac）、`tailcarry-desktop-windows-amd64.exe`
-- **CLI / 网页版**：`tailcarry-darwin-*`、`tailcarry-linux-*`、`tailcarry-windows-amd64.exe`
+- **剪贴板同步 & 最近 20 条历史（默认主视图）**
+  - 双向同步 **纯文字（UTF-8）** 与 **原图 PNG**（支持 Retina 高分屏截图、Windows 截图及单张图片文件右键复制，Windows 写入同时提供 PNG 与 `CF_DIB` 兼容老应用）。
+  - 顶部内联**同步总开关**与**自动同步 / 手动推送**模式切换，托盘菜单支持一键推送。
+  - **敏感内容自动跳过**：识别 1Password / Bitwarden 等密码管理器保护标记，避免密码外传。
+  - **20 条内存历史记录**（不落盘，退出即清空）：支持关键词搜索、全部/文字/图片筛选、图片缩略图与分辨率预览、全链路分阶段耗时统计，点击任意卡片即可写回本机剪贴板直接粘贴。
+- **独立传文件**
+  - 告别聊天气泡：顶部直接选择在线目标设备，拖拽一个或多个文件到投放区即刻直传，实时显示传输进度并自动做 SHA-256 完整性校验。
+  - 接收的文件自动保存至 `~/Downloads/TailCarry/`，在收发记录中点击即可在 Finder / 资源管理器中定位。
+- **设备与 Tailscale 工具箱**
+  - **在线设备总览**：集中查看所有 Tailnet 设备的 P2P/DERP 状态、全员测速、一键唤起 SSH 终端与节点深度详情。
+  - **网络体检**：交互式 3D 全球 DERP 延迟地球仪、UDP 与 NAT 类型检测。
+  - **服务共享（Serve）**、**出口节点（Exit Node）** 切换与 **MagicDNS** 诊断。
+- **轻量原生桌面体验**
+  - 基于 [MyGo](https://mygo.run) 渲染（macOS Metal / Windows Direct3D 11），无 WebView 内存负担。
+  - 内置一键自动更新（macOS 自动读取系统代理，无需开 TUN 模式即可更新）。
+
+## 下载安装
+
+前往 [GitHub Releases](https://github.com/xcuYao/TailCarry/releases/latest) 下载对应安装包：
+
+| 平台 | 文件名 | 说明 |
+| --- | --- | --- |
+| **macOS (Apple Silicon)** | `tailcarry-desktop-macos-arm64.dmg` | 打开后将 `TailCarry.app` 拖入「应用程序」 |
+| **Windows (x64)** | `tailcarry-desktop-windows-amd64.exe` | 绿色单文件，双击直接运行 |
+
+> Releases 中的 `tailcarry-desktop-darwin-arm64` 与 `checksums.txt` 供客户端内置的一键自动更新使用，无需手动下载。
 
 ## 快速开始
 
-### 1. 原生桌面版（macOS / Windows 推荐）
-
-下载并直接运行 **TailCarry**（macOS 为 `TailCarry.app`，Windows 为 `tailcarry-desktop-windows-amd64.exe`）：
-- 自动监听本机 Tailscale IP 的 `7799` 端口，并在菜单栏/系统托盘常驻。
-- 点关闭按钮会隐藏到托盘继续后台接收；右键托盘图标可打开收件箱或退出。
-- 选中左侧设备后，直接拖拽文件、粘贴截图（`Ctrl/Cmd+V`）或输入文字即可发送；点击收到的文件气泡可在 Finder / 资源管理器中定位文件。
-- 默认收件目录：`~/Downloads/TailCarry/`（原 `tsdrop` 老用户会自动沿用已有的 `~/Downloads/tsdrop/` 收件箱与配置，历史记录不会丢失）。
-
-### 2. 本地网页 / 命令行版（`tailcarry`）
-
-macOS / Windows（自动打开本地网页 `http://127.0.0.1:7798`）：
-```bash
-./tailcarry serve --open
-```
-
-Linux（默认关闭网页界面，后台收件箱模式）：
-```bash
-./tailcarry serve
-```
-
-### 3. 命令行发送与查看（发送端无需先运行 serve）
-
-```bash
-# 查看同一 tailnet 里的设备，以及哪些正在运行 TailCarry
-tailcarry peers
-
-# 发送文件（支持短名、MagicDNS 名或 100.x IP，支持多文件）
-tailcarry send my-nas ./report.pdf ./demo.zip
-
-# 发送文字消息
-tailcarry msg win-pc "下班了"
-echo "构建完成" | tailcarry msg my-mac -
-
-# 查看或实时跟踪收件箱（适合 Linux 终端）
-tailcarry inbox
-tailcarry inbox -f
-```
-
-## 开机自启（CLI / Linux 服务器）
-
-```bash
-# 安装为后台自启服务（macOS LaunchAgent / Linux systemd user / Windows 启动项）
-tailcarry service install
-
-# Linux 安装为系统级服务：
-sudo tailcarry service install --system
-
-# 卸载
-tailcarry service uninstall
-```
-
-## 常用参数
-
-| 参数 | 默认值 | 说明 |
-|---|---|---|
-| `--inbox` | Mac/Win: `~/Downloads/TailCarry`<br>Linux: `~/tailcarry-inbox` | 收件目录 |
-| `--port` | `7799` | 节点间通信端口（仅监听本机 Tailscale IP） |
-| `--ui` | Mac/Win: `127.0.0.1:7798`<br>Linux: `false` | 本地网页监听地址（仅 `tailcarry` CLI） |
-| `--allow` | 空（允许 tailnet 内所有设备） | 白名单，逗号分隔，支持设备名、`tag:server`、登录邮箱或 IP |
-| `--max-size` | `20GB` | 单文件大小上限（`0` 不限制） |
-
-## 权限与 Tailscale ACL
-
-- **鉴权**：接收端仅监听本机 Tailscale IP，只接受 Tailscale 网段来源，并通过本机 `tailscale whois` 反查来源 IP 对应的设备身份；可叠加 `--allow` 白名单。
-- **完整性与安全**：文件先流式写入 `.part` 临时文件，校验 HTTP Trailer 中的 SHA-256 并清洗文件名防路径穿越，校验通过后原子重命名落盘。
-- **ACL**：如果 Tailscale 管理后台配置了自定义 ACL，需放行 `7799` 端口，例如：
-  ```json
-  {"action": "accept", "src": ["autogroup:member", "tag:home", "tag:server"], "dst": ["*:7799"]}
-  ```
-- **自定义 Tailscale CLI 路径**：如果程序找不到 `tailscale`，可设置环境变量 `TAILCARRY_TAILSCALE=/path/to/tailscale`（兼容旧变量 `TSDROP_TAILSCALE`）。
+1. 确保 Mac 与 Windows 均已安装并登录 **Tailscale**。
+2. 在两台电脑上运行 **TailCarry**（自动监听 Tailscale IP 的 `7799` 端口，复用 Tailscale WhoIs 鉴权）。
+3. 在首页**「剪贴板」**顶部打开同步开关，在任意一台设备复制文字或图片，另一台即可直接粘贴。
+4. 切换到**「传文件」**标签，选择目标设备后直接拖入文件即可点对点发送。
 
 ## 从源码构建
 
+需要 Go 1.24+：
+
 ```bash
-# 运行测试
+# 编译当前平台桌面端
+make desktop
+
+# 运行单元测试与竞态检测
 make test
 
-# 编译全平台 CLI / 网页版（输出到 dist/）
+# 交叉编译 macOS (arm64) DMG 与 Windows (amd64) 桌面端
 make dist
-
-# 编译原生桌面版（CGO_ENABLED=0，支持在 macOS 上直接交叉编译 Windows 无黑框版）
-make dist-desktop
 ```
 
-## License
+## 开源协议
 
-MIT License. 详见 [LICENSE](./LICENSE)。
+MIT

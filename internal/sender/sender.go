@@ -97,38 +97,6 @@ func (c *Client) Probe(ctx context.Context, to tsclient.Peer) (peerapi.Hello, er
 	return h, nil
 }
 
-// SendMessage sends UTF-8 text to a peer.
-func (c *Client) SendMessage(ctx context.Context, to tsclient.Peer, text string) (string, error) {
-	base, err := c.baseURL(to)
-	if err != nil {
-		return "", err
-	}
-	payload, err := json.Marshal(map[string]string{"text": text})
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/message", bytes.NewReader(payload))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", readAPIError(resp)
-	}
-	var res struct {
-		ID string `json:"id"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&res)
-	return res.ID, nil
-}
-
 // PushClipboard pushes a clipboard payload to a peer via POST /api/v1/clipboard.
 func (c *Client) PushClipboard(ctx context.Context, to tsclient.Peer, p clipboard.Payload) error {
 	base, err := c.baseURL(to)

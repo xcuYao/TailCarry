@@ -12,10 +12,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"tailcarry/internal/clipboard"
 	"tailcarry/internal/events"
@@ -24,10 +22,9 @@ import (
 
 // Protocol constants shared with the sender.
 const (
-	DefaultPort    = 7799
-	HeaderSize     = "X-Tsdrop-Size"
-	TrailerSHA256  = "X-Tsdrop-Sha256"
-	MaxMessageSize = 64 << 10
+	DefaultPort   = 7799
+	HeaderSize    = "X-Tsdrop-Size"
+	TrailerSHA256 = "X-Tsdrop-Sha256"
 )
 
 // Hello is returned by GET /api/v1/hello.
@@ -97,7 +94,6 @@ func (s *Server) logf(format string, args ...any) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/hello", s.handleHello)
-	mux.HandleFunc("POST /api/v1/message", s.handleMessage)
 	mux.HandleFunc("PUT /api/v1/file", s.handleFile)
 	mux.HandleFunc("POST /api/v1/clipboard", s.handleClipboardPush)
 	mux.HandleFunc("GET /api/v1/clipboard", s.handleClipboardPull)
@@ -133,31 +129,6 @@ func (s *Server) auth(next http.Handler) http.Handler {
 func (s *Server) handleHello(w http.ResponseWriter, r *http.Request) {
 	self, _ := s.TS.Self(r.Context())
 	writeJSON(w, http.StatusOK, Hello{App: "tsdrop", Version: s.Version, Name: self.Name, OS: self.OS})
-}
-
-func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
-	peer, _ := PeerFrom(r.Context())
-	var body struct {
-		Text string `json:"text"`
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxMessageSize+1024))
-	if err := dec.Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid message body")
-		return
-	}
-	if strings.TrimSpace(body.Text) == "" || len(body.Text) > MaxMessageSize || !utf8.ValidString(body.Text) {
-		writeErr(w, http.StatusBadRequest, "message must be non-empty UTF-8 text up to 64KB")
-		return
-	}
-	_, evLog := s.inbox()
-	ev, err := evLog.Add(events.Event{
-		Dir: events.In, Kind: events.KindMessage, Peer: peer.Name, PeerOS: peer.OS, Text: body.Text,
-	})
-	if err != nil {
-		s.logf("record message: %v", err)
-	}
-	s.logf("message from %s (%d bytes)", peer.Name, len(body.Text))
-	writeJSON(w, http.StatusOK, map[string]string{"id": ev.ID})
 }
 
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {

@@ -6,110 +6,71 @@
   </picture>
 </p>
 
-# TailCarry
+<h1 align="center">TailCarry</h1>
 
-**English** | [简体中文](./README.zh-CN.md)
+<p align="center">
+  <strong>Cross-device clipboard sync, direct file transfer, and Tailscale toolbox for macOS &amp; Windows.</strong>
+</p>
 
-Send **files** and **text messages** directly between devices in your **Tailscale network (tailnet)** across macOS, Windows, and Linux. *(Formerly `tsdrop`.)*
+<p align="center">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-- **Uses your existing Tailscale installation** — does not bundle or redistribute Tailscale.
-- **Works across accounts and tagged devices** — transfers work between any devices in the same tailnet, including `tag:*` servers (unlike Taildrop, which is limited to a single user's devices).
-- **Native Desktop App (`tailcarry-desktop`)** — pure-Go GPU desktop UI powered by [MyGo](https://mygo.run) (Metal on macOS, Direct3D 11 on Windows, no WebView/Electron), with system tray/menu bar persistence, native file drag-and-drop, clipboard screenshot paste, Tailscale Toolbox (Netcheck / Serve / SSH / WhoIs), and desktop notifications.
-- **CLI & Local Web UI (`tailcarry`)** — single binary for headless Linux servers (auto-saves received files to `~/tailcarry-inbox/` and appends messages to `messages.log`) or desktop browser UI (`http://127.0.0.1:7798`).
+---
+
+**TailCarry** is a lightweight, pure-Go native desktop utility built on top of your existing [Tailscale](https://tailscale.com) network. No cloud relay servers, no Electron bloat (~17 MB), and zero manual pairing — every device in your tailnet connects directly over WireGuard.
+
+## Highlights
+
+- **Clipboard Sync & 20-Item History**
+  - Seamlessly syncs **UTF-8 text** and **PNG images** (including Retina screenshots and right-click copied image files) between macOS and Windows.
+  - Inline **Enable Switch** and **Auto / Manual** mode toggle right in the header; supports 1-click push from the tray menu.
+  - Automatically skips sensitive content marked by password managers (1Password, Bitwarden, etc.).
+  - Retains the **latest 20 entries in memory** (never written to disk) with search, text/image filters, thumbnail previews, per-stage sync timing stats, and 1-click copy back to clipboard.
+- **Standalone File Transfer**
+  - Clean drag-and-drop transfer view — pick an online tailnet device, drop one or multiple files, and stream directly with live progress and SHA-256 verification.
+  - Received files are saved to `~/Downloads/TailCarry/` with 1-click reveal in Finder / Explorer.
+- **Devices & Tailscale Toolbox**
+  - **Devices Overview**: view P2P/DERP status, batch ping latency, 1-click SSH terminal, and deep node WhoIs details.
+  - **Network Check**: interactive 3D DERP latency globe, UDP/NAT diagnosis.
+  - **Tailscale Serve**, **Exit Node** switching, and **MagicDNS** diagnostics.
+- **Lightweight Native Desktop**
+  - Powered by [MyGo](https://mygo.run) (Metal on macOS, Direct3D 11 on Windows) with zero CGO cross-compilation.
+  - Built-in one-click auto-updater (with automatic macOS system proxy detection).
 
 ## Download
 
-Prebuilt binaries for macOS, Windows, and Linux are available on the [GitHub Releases](https://github.com/xcuYao/tailcarry/releases/latest) page:
+Grab the latest build from [GitHub Releases](https://github.com/xcuYao/TailCarry/releases/latest):
 
-- **Native Desktop**: `tailcarry-desktop-macos-arm64.dmg` (Apple Silicon), `tailcarry-desktop-macos-amd64.dmg` (Intel Mac), `tailcarry-desktop-windows-amd64.exe`
-- **CLI / Web UI**: `tailcarry-darwin-*`, `tailcarry-linux-*`, `tailcarry-windows-amd64.exe`
+| Platform | File | Notes |
+| --- | --- | --- |
+| **macOS (Apple Silicon)** | `tailcarry-desktop-macos-arm64.dmg` | Drag `TailCarry.app` into `Applications` |
+| **Windows (x64)** | `tailcarry-desktop-windows-amd64.exe` | Standalone executable, run directly |
+
+> `tailcarry-desktop-darwin-arm64` and `checksums.txt` in Releases are used by the built-in one-click auto-updater.
 
 ## Quick Start
 
-### 1. Native Desktop App (macOS / Windows)
+1. Make sure **Tailscale** is installed and connected on both your Mac and Windows machines.
+2. Launch **TailCarry** on each device (listens on your Tailscale IP `:7799`, authenticated via Tailscale WhoIs).
+3. In the **Clipboard** tab, toggle the switch ON — copy text or an image on one device and paste directly on the other.
+4. Switch to the **Files** tab to drag and drop files directly to any ready device.
 
-Download and run **TailCarry** (`TailCarry.app` on macOS, `tailcarry-desktop-windows-amd64.exe` on Windows):
-- Automatically listens on your Tailscale IP (`:7799`) and stays resident in the menu bar / system tray.
-- Closing the window hides it to the tray so background receiving keeps working; right-click the tray icon to open the inbox or quit.
-- Select a peer on the left, then drag & drop files, paste screenshots (`Ctrl/Cmd+V`), or type a message to send. Click a received file bubble to reveal it in Finder / Explorer.
-- Default inbox directory: `~/Downloads/TailCarry/` (existing `tsdrop` users automatically retain their legacy `~/Downloads/tsdrop/` inbox and config).
+## Build from Source
 
-### 2. CLI & Local Web UI (`tailcarry`)
-
-macOS / Windows (opens the local web UI at `http://127.0.0.1:7798`):
-```bash
-./tailcarry serve --open
-```
-
-Linux (headless inbox mode, web UI disabled by default):
-```bash
-./tailcarry serve
-```
-
-### 3. Command-Line Usage (no local `serve` required to send)
+Requires Go 1.24+:
 
 ```bash
-# List tailnet devices and probe which ones are running TailCarry
-tailcarry peers
+# Run on current OS
+make desktop
 
-# Send file(s) by short name, MagicDNS name, or Tailscale IP
-tailcarry send my-nas ./report.pdf ./demo.zip
-
-# Send a text message
-tailcarry msg win-pc "Heading home"
-echo "Build succeeded" | tailcarry msg my-mac -
-
-# View or follow received files and messages (handy on Linux)
-tailcarry inbox
-tailcarry inbox -f
-```
-
-## Autostart Service (CLI / Linux Server)
-
-```bash
-# Install background service (macOS LaunchAgent / Linux systemd user / Windows Startup)
-tailcarry service install
-
-# Linux system-wide systemd service:
-sudo tailcarry service install --system
-
-# Uninstall
-tailcarry service uninstall
-```
-
-## Flags
-
-| Flag | Default | Description |
-|---|---|---|
-| `--inbox` | macOS/Win: `~/Downloads/TailCarry`<br>Linux: `~/tailcarry-inbox` | Directory for received files and `messages.log` |
-| `--port` | `7799` | Peer transfer TCP port (bound to Tailscale IPs only) |
-| `--ui` | macOS/Win: `127.0.0.1:7798`<br>Linux: `false` | Local web UI listen address (`tailcarry` CLI only) |
-| `--allow` | empty (allow all peers in tailnet) | Comma-separated allowlist: peer names, `tag:server`, logins, or IPs |
-| `--max-size` | `20GB` | Maximum single file size (`0` for unlimited) |
-
-## Security & Tailscale ACLs
-
-- **Authentication**: The receiver binds exclusively to Tailscale IPs, rejects non-Tailscale source addresses, and verifies the sender's identity via local `tailscale whois`. You can further restrict senders with `--allow`.
-- **Integrity**: Files are streamed to a `.part` temporary file, verified with SHA-256 over HTTP trailers, sanitized against path traversal, and atomically renamed into the inbox.
-- **Tailscale ACLs**: If you use custom ACLs in the Tailscale admin console, allow TCP port `7799`, for example:
-  ```json
-  {"action": "accept", "src": ["autogroup:member", "tag:home", "tag:server"], "dst": ["*:7799"]}
-  ```
-- **Custom Tailscale CLI path**: Set `TAILCARRY_TAILSCALE=/path/to/tailscale` (or legacy `TSDROP_TAILSCALE`) if the binary is not in a standard location.
-
-## Building from Source
-
-```bash
-# Run tests
+# Run tests with race detector
 make test
 
-# Cross-compile CLI / Web UI for all platforms (outputs to dist/)
+# Build macOS (arm64) DMG & Windows (amd64) executable
 make dist
-
-# Cross-compile native desktop app (CGO_ENABLED=0)
-make dist-desktop
 ```
 
 ## License
 
-MIT License. See [LICENSE](./LICENSE).
+MIT

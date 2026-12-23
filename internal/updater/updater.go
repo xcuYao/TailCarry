@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const DefaultRepo = "xcuYao/tailcarry"
+const DefaultRepo = "xcuYao/TailCarry"
 
 // Release describes an available update on GitHub Releases.
 type Release struct {
