@@ -39,7 +39,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.12.0"
+var version = "0.12.1"
 
 const (
 	paneClipboard = "clipboard"
