@@ -20,6 +20,29 @@
 
 **TailCarry** is a lightweight, pure-Go native desktop utility built on top of your existing [Tailscale](https://tailscale.com) network. No cloud relay servers, no Electron bloat (~17 MB), and zero manual pairing — every device in your tailnet connects directly over WireGuard.
 
+## Showcase
+
+### 1. Clipboard Sync & 20-Item History
+Sync UTF-8 text and lossless PNG images (including Retina screenshots & copied image files) across macOS and Windows, with inline toggle, Auto/Manual mode, password-manager filtering, and per-stage latency stats.
+
+<p align="center">
+  <img src="./assets/screenshot-clipboard.png" alt="TailCarry Clipboard Sync & History" width="840" />
+</p>
+
+### 2. Direct P2P File Transfer
+Pick an online tailnet peer, drag & drop one or multiple files, and stream directly with live progress bars, SHA-256 verification, and 1-click reveal in Finder / Explorer.
+
+<p align="center">
+  <img src="./assets/screenshot-files.png" alt="TailCarry Direct File Transfer" width="840" />
+</p>
+
+### 3. Network Check & 3D DERP Topology Globe
+Built-in Tailscale diagnostics: interactive 3D DERP relay latency globe, UDP/NAT traversal check, device speed test, 1-click SSH, Tailscale Serve, Exit Node switching, and MagicDNS lookup.
+
+<p align="center">
+  <img src="./assets/screenshot-netcheck.png" alt="TailCarry Network Check & 3D DERP Globe" width="840" />
+</p>
+
 ## Highlights
 
 - **Clipboard Sync & 20-Item History**

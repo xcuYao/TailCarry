@@ -20,6 +20,29 @@
 
 **TailCarry** 是一款轻量、零 CGO 的纯 Go 原生桌面工具，直接复用本机已安装的 [Tailscale](https://tailscale.com) 网络。无需中心服务器、不塞 Electron（单包约 17 MB）、免手动配对，同 tailnet 内设备通过 WireGuard 点对点加密直连。
 
+## 功能预览
+
+### 1. 跨设备剪贴板共享 & 最近 20 条历史
+双向同步纯文字与原图 PNG（含 Retina 截图、单张图片文件复制），顶部一键开关与自动/手动模式切换，自动跳过 1Password 等密码管理器敏感内容，并展示全链路分阶段同步耗时。
+
+<p align="center">
+  <img src="./assets/screenshot-clipboard.png" alt="TailCarry 剪贴板共享与历史记录" width="840" />
+</p>
+
+### 2. 点对点文件快传
+选择在线设备后拖拽文件即刻直传，支持多文件批量发送、实时传输进度与 SHA-256 校验，收到的文件一键在 Finder / 资源管理器中定位。
+
+<p align="center">
+  <img src="./assets/screenshot-files.png" alt="TailCarry 点对点文件快传" width="840" />
+</p>
+
+### 3. 网络体检与全球 3D DERP 拓扑地球
+内置 Tailscale 诊断工具箱：交互式 3D DERP 延迟地球仪、UDP / NAT 类型体检、在线设备测速、一键 SSH、服务共享（Serve）、出口节点切换与 DNS 诊断。
+
+<p align="center">
+  <img src="./assets/screenshot-netcheck.png" alt="TailCarry 网络体检与 3D DERP 拓扑视图" width="840" />
+</p>
+
 ## 核心功能
 
 - **剪贴板同步 & 最近 20 条历史（默认主视图）**
