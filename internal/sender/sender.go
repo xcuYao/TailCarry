@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"tailcarry/internal/clipboard"
 	"tailcarry/internal/peerapi"
 	"tailcarry/internal/tsclient"
 )
@@ -126,6 +127,60 @@ func (c *Client) SendMessage(ctx context.Context, to tsclient.Peer, text string)
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&res)
 	return res.ID, nil
+}
+
+// PushClipboard pushes a clipboard payload to a peer via POST /api/v1/clipboard.
+func (c *Client) PushClipboard(ctx context.Context, to tsclient.Peer, p clipboard.Payload) error {
+	base, err := c.baseURL(to)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/clipboard", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return readAPIError(resp)
+	}
+	return nil
+}
+
+// PullClipboard fetches the current clipboard payload from a peer via GET /api/v1/clipboard.
+func (c *Client) PullClipboard(ctx context.Context, from tsclient.Peer) (clipboard.Payload, error) {
+	base, err := c.baseURL(from)
+	if err != nil {
+		return clipboard.Payload{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/clipboard", nil)
+	if err != nil {
+		return clipboard.Payload{}, err
+	}
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return clipboard.Payload{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return clipboard.Payload{}, clipboard.ErrEmpty
+	}
+	if resp.StatusCode != http.StatusOK {
+		return clipboard.Payload{}, readAPIError(resp)
+	}
+	var p clipboard.Payload
+	if err := json.NewDecoder(resp.Body).Decode(&p); err != nil {
+		return clipboard.Payload{}, fmt.Errorf("decode clipboard payload: %w", err)
+	}
+	return p, nil
 }
 
 // SendFile sends a local file path to a peer, reporting progress as bytes are sent.

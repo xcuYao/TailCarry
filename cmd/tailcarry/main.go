@@ -21,6 +21,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"tailcarry/internal/clipboard"
+	"tailcarry/internal/config"
 	"tailcarry/internal/events"
 	"tailcarry/internal/peerapi"
 	"tailcarry/internal/sender"
@@ -54,6 +56,8 @@ func main() {
 		err = cmdPeers(args)
 	case "inbox":
 		err = cmdInbox(args)
+	case "clip":
+		err = cmdClip(args)
 	case "service":
 		err = cmdService(args)
 	case "version", "-v", "--version":
@@ -85,6 +89,7 @@ Usage:
   tailcarry msg     <peer> <text...>     Send a text message (use "-" to read from stdin)
   tailcarry peers                        List tailnet devices and show which run TailCarry
   tailcarry inbox   [-n 20] [-f]         Show or follow received files and messages
+  tailcarry clip    push | pull [peer]   Push local clipboard or pull from a peer
   tailcarry service install|uninstall    Register/remove autostart background service
   tailcarry version                      Print version
 `)
@@ -164,12 +169,21 @@ func cmdServe(args []string) error {
 	var wg sync.WaitGroup
 	errCh := make(chan error, 2)
 
+	savedCfg, _ := config.Load()
+	clipSync := clipboard.NewSyncer(clipboard.Options{
+		TS:     ts,
+		Pusher: sender.New(*port),
+		Config: savedCfg.Clipboard,
+	})
+	clipSync.Start(ctx)
+
 	peerSrv := &peerapi.Server{
-		TS:      ts,
-		Store:   st,
-		Events:  ev,
-		Allow:   peerapi.ParseAllowList(*allow),
-		Version: version,
+		TS:        ts,
+		Store:     st,
+		Events:    ev,
+		Clipboard: clipSync,
+		Allow:     peerapi.ParseAllowList(*allow),
+		Version:   version,
 	}
 	wg.Add(1)
 	go func() {
@@ -427,6 +441,96 @@ func printEvent(e events.Event) {
 		return
 	}
 	fmt.Printf("%s  %s %s  %s\n", ts, arrow, e.Peer, e.Text)
+}
+
+func cmdClip(args []string) error {
+	if len(args) < 1 {
+		return errors.New("usage: tailcarry clip push [--port 7799] | tailcarry clip pull [--port 7799] [peer]")
+	}
+	action := args[0]
+	fs := flag.NewFlagSet("clip "+action, flag.ExitOnError)
+	port := fs.Int("port", peerapi.DefaultPort, "peer tailcarry port")
+	_ = fs.Parse(args[1:])
+
+	if !clipboard.Supported() {
+		return clipboard.ErrUnsupported
+	}
+	ts, err := tsclient.NewCLI()
+	if err != nil {
+		return err
+	}
+	cli := sender.New(*port)
+	savedCfg, _ := config.Load()
+	ctx := context.Background()
+
+	switch action {
+	case "push":
+		syncer := clipboard.NewSyncer(clipboard.Options{
+			TS:     ts,
+			Pusher: cli,
+			Config: savedCfg.Clipboard,
+		})
+		res, err := syncer.PushNow(ctx)
+		if err != nil {
+			if errors.Is(err, clipboard.ErrSensitive) {
+				fmt.Fprintln(os.Stderr, "skipped: clipboard contains sensitive/concealed content (e.g. password manager)")
+				return nil
+			}
+			return err
+		}
+		if len(res.SentPeers) == 0 {
+			fmt.Println("no online TailCarry peers accepted the clipboard push")
+			return nil
+		}
+		fmt.Printf("pushed %s (%s) to %d peer(s): %s\n",
+			res.Item.Type, fmtBytes(int64(len(res.Item.Data))), len(res.SentPeers), strings.Join(res.SentPeers, ", "))
+		return nil
+
+	case "pull":
+		var target tsclient.Peer
+		if fs.NArg() >= 1 {
+			target, err = resolvePeer(ctx, fs.Arg(0))
+			if err != nil {
+				return err
+			}
+		} else {
+			peers, err := ts.Peers(ctx)
+			if err != nil {
+				return err
+			}
+			found := false
+			for _, p := range peers {
+				if !p.Online {
+					continue
+				}
+				if _, perr := cli.Probe(ctx, p); perr == nil {
+					target = p
+					found = true
+					break
+				}
+			}
+			if !found {
+				return errors.New("no online TailCarry peer found (specify a peer name explicitly)")
+			}
+		}
+		payload, err := cli.PullClipboard(ctx, target)
+		if err != nil {
+			return err
+		}
+		maxImg := int64(savedCfg.Clipboard.EffectiveMaxImageMB()) << 20
+		item, err := payload.DecodeItem(maxImg)
+		if err != nil {
+			return err
+		}
+		if err := clipboard.NewBackend().Write(item); err != nil {
+			return err
+		}
+		fmt.Printf("pulled %s (%s) from %s\n", item.Type, fmtBytes(int64(len(item.Data))), target.Name)
+		return nil
+
+	default:
+		return fmt.Errorf("unknown clip action %q (use push or pull)", action)
+	}
 }
 
 func cmdService(args []string) error {

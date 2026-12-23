@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"tailcarry/internal/clipboard"
 	"tailcarry/internal/config"
 	"tailcarry/internal/events"
 	"tailcarry/internal/peerapi"
@@ -41,12 +42,13 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.10.0"
+var version = "0.11.0"
 
 const (
-	paneChat     = "chat"
-	paneTools    = "tools"
-	paneSettings = "settings"
+	paneChat      = "chat"
+	paneTools     = "tools"
+	paneClipboard = "clipboard"
+	paneSettings  = "settings"
 )
 
 // Brand palette for TailCarry:
@@ -154,6 +156,7 @@ type desktopApp struct {
 	peerSrv   *peerapi.Server
 	store     *peerapi.Store
 	evLog     *events.Log
+	clipSync  *clipboard.Syncer
 	stopWatch context.CancelFunc
 	snd       *sender.Client
 	ctx       context.Context
@@ -222,6 +225,12 @@ type desktopApp struct {
 	updating         bool
 	updateProgress   float64
 	availableUpdate  *updater.Release
+	clipCfg          config.ClipboardConfig
+	clipHistory      []clipboard.HistoryEntry
+	clipFilter       string
+	clipSearch       string
+	clipThumbs       map[string]*ui.Bitmap
+	clipPushing      bool
 }
 
 func legacyInbox() string {
@@ -312,6 +321,8 @@ func main() {
 		logoDarkBitmap:   logoDarkBmp,
 		showTray:         savedCfg.EffectiveShowTray(runtime.GOOS),
 		showTrayCustom:   savedCfg.ShowTray,
+		clipCfg:          savedCfg.Clipboard,
+		clipThumbs:       map[string]*ui.Bitmap{},
 		customInbox:      customInbox,
 		activePane:       paneChat,
 		peerDetails:      map[string]tsclient.PeerDetail{},
@@ -336,12 +347,24 @@ func main() {
 		app.statusText = "未找到 Tailscale：" + err.Error()
 	} else {
 		app.ts = ts
+		app.clipSync = clipboard.NewSyncer(clipboard.Options{
+			TS:     ts,
+			Pusher: app.snd,
+			Config: savedCfg.Clipboard,
+			OnEvent: func(ev clipboard.SyncEvent) {
+				mygo.RunOnMain(func() {
+					app.onClipboardEvent(ev)
+				})
+			},
+		})
+		app.clipSync.Start(ctx)
 		app.peerSrv = &peerapi.Server{
-			TS:      ts,
-			Store:   st,
-			Events:  evLog,
-			Allow:   peerapi.ParseAllowList(*allowFlag),
-			Version: version,
+			TS:        ts,
+			Store:     st,
+			Events:    evLog,
+			Clipboard: app.clipSync,
+			Allow:     peerapi.ParseAllowList(*allowFlag),
+			Version:   version,
 		}
 		go func() {
 			_ = app.peerSrv.ListenAndServe(ctx, *portFlag)
@@ -453,6 +476,12 @@ func (a *desktopApp) setupTray() {
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "显示 TailCarry 窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
 		{Label: "打开收件箱", Click: func(*mygo.MenuItem, *mygo.Window) { _ = mygo.Shell.OpenPath(a.inbox) }},
+		{Label: "剪贴板历史", Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.activePane = paneClipboard
+			a.showWindow()
+			a.invalidate()
+		}},
+		{Label: "推送剪贴板到其他设备", Click: func(*mygo.MenuItem, *mygo.Window) { a.pushClipboardAsync() }},
 		{Label: "工具箱", Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.activePane = paneTools
 			a.showWindow()
@@ -495,8 +524,9 @@ func (a *desktopApp) destroyTray() {
 
 func (a *desktopApp) saveConfig() error {
 	cfg := config.Config{
-		SSHUsers: a.sshUsers,
-		ShowTray: a.showTrayCustom,
+		SSHUsers:  a.sshUsers,
+		ShowTray:  a.showTrayCustom,
+		Clipboard: a.clipCfg,
 	}
 	if a.customInbox {
 		cfg.Inbox = a.inbox
@@ -1219,6 +1249,16 @@ func (a *desktopApp) view(c *ui.Context) {
 					legendDot(c, pal.ok, "就绪", pal.muted)
 					legendDot(c, pal.warn, "未装", pal.muted)
 				})
+				a.renderIconButton(c, "open-clipboard", iconClipboard, "剪贴板历史", a.activePane == paneClipboard, false, false, pal, func() {
+					if a.activePane == paneClipboard {
+						a.activePane = paneChat
+					} else {
+						a.activePane = paneClipboard
+						if a.clipSync != nil {
+							a.clipHistory = a.clipSync.History()
+						}
+					}
+				})
 				a.renderIconButton(c, "open-tools", iconWrench, "Tailscale 工具箱", a.activePane == paneTools, false, false, pal, func() {
 					if a.activePane == paneTools {
 						a.activePane = paneChat
@@ -1245,9 +1285,13 @@ func (a *desktopApp) view(c *ui.Context) {
 			})
 		})
 
-		// Right pane: Settings, Toolbox, or Chat
+		// Right pane: Settings, Clipboard History, Toolbox, or Chat
 		if a.activePane == paneSettings {
 			a.renderSettingsPane(c, pal)
+			return
+		}
+		if a.activePane == paneClipboard {
+			a.renderClipboardPane(c, pal)
 			return
 		}
 		if a.activePane == paneTools {

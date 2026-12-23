@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"tailcarry/internal/clipboard"
 	"tailcarry/internal/events"
 	"tailcarry/internal/tsclient"
 )
@@ -37,14 +38,22 @@ type Hello struct {
 	OS      string `json:"os"`
 }
 
+// ClipboardHandler handles incoming clipboard pushes and pull queries.
+type ClipboardHandler interface {
+	ReceivePayload(ctx context.Context, peer tsclient.Peer, p clipboard.Payload) error
+	CurrentPayload(ctx context.Context) (clipboard.Payload, error)
+	MaxPayloadBytes() int64
+}
+
 // Server handles peer requests.
 type Server struct {
-	TS      tsclient.Client
-	Store   *Store
-	Events  *events.Log
-	Allow   AllowList
-	Version string
-	Logf    func(format string, args ...any)
+	TS        tsclient.Client
+	Store     *Store
+	Events    *events.Log
+	Clipboard ClipboardHandler
+	Allow     AllowList
+	Version   string
+	Logf      func(format string, args ...any)
 
 	// TrustAddr decides whether a remote IP may even be looked up.
 	// Defaults to tsclient.IsTailscaleAddr; tests override it.
@@ -90,6 +99,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hello", s.handleHello)
 	mux.HandleFunc("POST /api/v1/message", s.handleMessage)
 	mux.HandleFunc("PUT /api/v1/file", s.handleFile)
+	mux.HandleFunc("POST /api/v1/clipboard", s.handleClipboardPush)
+	mux.HandleFunc("GET /api/v1/clipboard", s.handleClipboardPull)
 	return s.auth(mux)
 }
 
@@ -207,6 +218,65 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logf("file %q from %s saved as %q (%d bytes, %s)", name, peer.Name, saved.Name, saved.Size, time.Since(start).Round(time.Millisecond))
 	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handleClipboardPush(w http.ResponseWriter, r *http.Request) {
+	if s.Clipboard == nil {
+		writeErr(w, http.StatusForbidden, clipboard.ErrDisabled.Error())
+		return
+	}
+	peer, _ := PeerFrom(r.Context())
+	maxBytes := s.Clipboard.MaxPayloadBytes()
+	if maxBytes <= 0 {
+		maxBytes = (20 << 20) * 4 / 3 + (64 << 10)
+	}
+	var payload clipboard.Payload
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err := dec.Decode(&payload); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, clipboard.ErrTooLarge.Error())
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "invalid clipboard payload")
+		return
+	}
+	if err := s.Clipboard.ReceivePayload(r.Context(), peer, payload); err != nil {
+		switch {
+		case errors.Is(err, clipboard.ErrDisabled), errors.Is(err, clipboard.ErrUnsupported):
+			writeErr(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, clipboard.ErrTooLarge):
+			writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
+		case errors.Is(err, clipboard.ErrInvalid):
+			writeErr(w, http.StatusBadRequest, err.Error())
+		default:
+			writeErr(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleClipboardPull(w http.ResponseWriter, r *http.Request) {
+	if s.Clipboard == nil {
+		writeErr(w, http.StatusForbidden, clipboard.ErrDisabled.Error())
+		return
+	}
+	payload, err := s.Clipboard.CurrentPayload(r.Context())
+	if err != nil {
+		switch {
+		case errors.Is(err, clipboard.ErrDisabled), errors.Is(err, clipboard.ErrUnsupported), errors.Is(err, clipboard.ErrSensitive):
+			writeErr(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, clipboard.ErrEmpty):
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, clipboard.ErrTooLarge):
+			writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
+		default:
+			writeErr(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

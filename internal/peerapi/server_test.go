@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"tailcarry/internal/clipboard"
+	"tailcarry/internal/config"
 	"tailcarry/internal/events"
 	"tailcarry/internal/peerapi"
 	"tailcarry/internal/sender"
@@ -130,8 +132,95 @@ func TestEndToEndSenderToPeerAPI(t *testing.T) {
 	if lastSent != int64(len(payload)) {
 		t.Fatalf("progress lastSent=%d, want %d", lastSent, len(payload))
 	}
-	gotBytes, err := os.ReadFile(filepath.Join(dir, saved.Name))
-	if err != nil || !bytes.Equal(gotBytes, payload) {
+	if gotBytes, err := os.ReadFile(filepath.Join(dir, saved.Name)); err != nil || !bytes.Equal(gotBytes, payload) {
 		t.Fatalf("saved file content mismatch (%v)", err)
+	}
+}
+
+type memClipBackend struct {
+	cc   uint64
+	item clipboard.Item
+}
+
+func (m *memClipBackend) Supported() bool     { return true }
+func (m *memClipBackend) ChangeCount() uint64 { return m.cc }
+func (m *memClipBackend) Read(int64) (clipboard.Item, error) {
+	if len(m.item.Data) == 0 {
+		return clipboard.Item{}, clipboard.ErrEmpty
+	}
+	return m.item, nil
+}
+func (m *memClipBackend) Write(it clipboard.Item) error {
+	m.item = it
+	m.cc++
+	return nil
+}
+
+func TestEndToEndClipboardPushAndPull(t *testing.T) {
+	dir := t.TempDir()
+	st, err := peerapi.NewStore(dir, 10<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := events.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &tsclient.Fake{
+		SelfPeer: tsclient.Peer{Name: "mac", OS: "macOS", IPs: []netip.Addr{netip.MustParseAddr("100.64.0.10")}, Self: true},
+		PeerList: []tsclient.Peer{
+			{Name: "win-pc", OS: "windows", IPs: []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}},
+		},
+	}
+	be := &memClipBackend{}
+	syncer := clipboard.NewSyncer(clipboard.Options{
+		Backend: be,
+		TS:      fake,
+		Config:  config.ClipboardConfig{Enabled: true, Mode: config.ClipboardModeAuto},
+		Logf:    func(string, ...any) {},
+	})
+	srv := &peerapi.Server{
+		TS:        fake,
+		Store:     st,
+		Events:    ev,
+		Clipboard: syncer,
+		Allow:     peerapi.ParseAllowList("win-pc"),
+		Version:   "test",
+		TrustAddr: func(netip.Addr) bool { return true },
+		Logf:      func(string, ...any) {},
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	cli := &sender.Client{BaseURL: ts.URL, HTTPClient: ts.Client()}
+	target := tsclient.Peer{Name: "mac"}
+	ctx := context.Background()
+
+	// Push text
+	wantItem := clipboard.Item{Type: clipboard.TypeText, Data: []byte("剪贴板同步测试")}
+	p := clipboard.EncodePayload("win-pc-1", "win-pc", 1700000000000, wantItem)
+	if err := cli.PushClipboard(ctx, target, p); err != nil {
+		t.Fatalf("PushClipboard: %v", err)
+	}
+	if string(be.item.Data) != "剪贴板同步测试" {
+		t.Fatalf("backend clipboard = %q", be.item.Data)
+	}
+
+	// Pull back
+	got, err := cli.PullClipboard(ctx, target)
+	if err != nil {
+		t.Fatalf("PullClipboard: %v", err)
+	}
+	if got.Type != clipboard.TypeText || got.Content != "剪贴板同步测试" || got.Hash != wantItem.Hash() {
+		t.Fatalf("PullClipboard unexpected: %+v", got)
+	}
+
+	// Disabled returns 403
+	syncer.UpdateConfig(ctx, config.ClipboardConfig{Enabled: false})
+	if err := cli.PushClipboard(ctx, target, p); err == nil {
+		t.Fatalf("expected error when clipboard disabled")
+	}
+	if _, err := cli.PullClipboard(ctx, target); err == nil {
+		t.Fatalf("expected pull error when clipboard disabled")
 	}
 }

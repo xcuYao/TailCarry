@@ -8,11 +8,42 @@ import (
 	"path/filepath"
 )
 
+// Clipboard sync mode constants and defaults.
+const (
+	ClipboardModeAuto   = "auto"
+	ClipboardModeManual = "manual"
+	DefaultMaxImageMB   = 20
+)
+
+// ClipboardConfig holds user preferences for cross-device clipboard sync.
+type ClipboardConfig struct {
+	Enabled    bool   `json:"enabled"`
+	Mode       string `json:"mode,omitempty"`         // "auto" (default) | "manual"
+	MaxImageMB int    `json:"max_image_mb,omitempty"` // default 20
+}
+
+// EffectiveMode returns the normalized sync mode ("auto" or "manual").
+func (c ClipboardConfig) EffectiveMode() string {
+	if c.Mode == ClipboardModeManual {
+		return ClipboardModeManual
+	}
+	return ClipboardModeAuto
+}
+
+// EffectiveMaxImageMB returns the configured image size limit in MB, defaulting to 20.
+func (c ClipboardConfig) EffectiveMaxImageMB() int {
+	if c.MaxImageMB > 0 {
+		return c.MaxImageMB
+	}
+	return DefaultMaxImageMB
+}
+
 // Config holds user-configurable settings.
 type Config struct {
-	Inbox    string            `json:"inbox,omitempty"`
-	SSHUsers map[string]string `json:"sshUsers,omitempty"`
-	ShowTray *bool             `json:"showTray,omitempty"`
+	Inbox     string            `json:"inbox,omitempty"`
+	SSHUsers  map[string]string `json:"sshUsers,omitempty"`
+	ShowTray  *bool             `json:"showTray,omitempty"`
+	Clipboard ClipboardConfig   `json:"clipboard,omitempty"`
 }
 
 // DefaultShowTray returns the platform default for showing the system tray / menu bar icon:

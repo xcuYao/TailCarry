@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"tailcarry/internal/clipboard"
+	"tailcarry/internal/config"
 	"tailcarry/internal/events"
 	"tailcarry/internal/peerapi"
 )
@@ -136,6 +138,9 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 					})
 				}
 
+				// Card 1.8: Clipboard sync settings
+				a.renderClipboardSettingsCard(c, pal)
+
 				// Card 2: Version & Updater
 				ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
@@ -205,6 +210,71 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 			ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
 			ui.Text(c, "MIT License").FontSize(11).TextColor(pal.muted).Shrink(0)
 		})
+	})
+}
+
+func (a *desktopApp) renderClipboardSettingsCard(c *ui.Context, pal brandPalette) {
+	supported := clipboard.Supported()
+	ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c, "剪贴板同步（文字与图片）").FontSize(14).Bold().TextColor(pal.text)
+				if !supported {
+					ui.Text(c, "当前操作系统暂不支持剪贴板同步（目前支持 macOS 与 Windows）。").FontSize(12).TextColor(pal.warn).Wrap()
+				} else {
+					ui.Text(c, "在 Tailnet 内点对点同步文字与 PNG 图片，自动跳过 1Password 等密码管理器标记的敏感内容，并保留最近 20 条内存历史。").FontSize(12).TextColor(pal.muted).Wrap()
+				}
+			})
+			if supported {
+				enabled := a.clipCfg.Enabled
+				if ui.Switch(c.Key("cfg-clip-enabled"), &enabled).Changed() {
+					a.setClipboardEnabled(enabled)
+				}
+			}
+		})
+
+		if supported && a.clipCfg.Enabled {
+			mode := a.clipCfg.EffectiveMode()
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Text(c, "同步模式").FontSize(12).Bold().TextColor(pal.text)
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					a.renderPillButton(c, "cfg-clip-auto", iconRefresh, "自动同步（复制即推送）", mode == config.ClipboardModeAuto, false, pal, func() {
+						a.setClipboardMode(config.ClipboardModeAuto)
+					})
+					a.renderPillButton(c, "cfg-clip-manual", iconSend, "手动推送", mode == config.ClipboardModeManual, false, pal, func() {
+						a.setClipboardMode(config.ClipboardModeManual)
+					})
+				})
+				if mode == config.ClipboardModeManual {
+					ui.Text(c, "手动模式：本机复制仅记入历史不会自动外推，点击托盘菜单、下方按钮或执行 tailcarry clip push 时才推送；仍可接收其他设备推来的内容。").FontSize(11).TextColor(pal.muted).Wrap()
+				}
+			})
+
+			curMB := a.clipCfg.EffectiveMaxImageMB()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, "图片上限").FontSize(12).Bold().TextColor(pal.text)
+				for _, mb := range []int{10, 20, 50} {
+					mb := mb
+					a.renderPillButton(c, fmt.Sprintf("cfg-clip-mb-%d", mb), iconImage, fmt.Sprintf("%d MB", mb), curMB == mb, false, pal, func() {
+						a.setClipboardMaxImageMB(mb)
+					})
+				}
+			})
+
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				a.renderPillButton(c, "cfg-clip-open-hist", iconClipboard, "查看剪贴板历史", false, false, pal, func() {
+					a.activePane = paneClipboard
+					if a.clipSync != nil {
+						a.clipHistory = a.clipSync.History()
+					}
+				})
+				pushLbl := "立即推送当前剪贴板"
+				if a.clipPushing {
+					pushLbl = "推送中…"
+				}
+				a.renderPillButton(c, "cfg-clip-push-now", iconSend, pushLbl, true, a.clipPushing, pal, a.pushClipboardAsync)
+			})
+		}
 	})
 }
 
