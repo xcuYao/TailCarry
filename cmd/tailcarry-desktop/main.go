@@ -33,13 +33,16 @@ var appIconLightPNG []byte
 //go:embed icon-dark.png
 var appIconDarkPNG []byte
 
+//go:embed icon-dock.png
+var appDockIconPNG []byte
+
 //go:embed icon-tray.png
 var trayIconLightPNG []byte
 
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.12.1"
+var version = "0.12.2"
 
 const (
 	paneClipboard = "clipboard"
@@ -389,11 +392,11 @@ func (a *desktopApp) syncAppearance(dark bool) {
 	}
 	a.themeInit = true
 	a.isDark = dark
-	_ = mygo.App.Dock.SetIcon(a.currentAppIconPNG())
+	_ = mygo.App.Dock.SetIcon(appDockIconPNG)
 }
 
 func (a *desktopApp) onReady() {
-	_ = mygo.App.Dock.SetIcon(appIconLightPNG)
+	_ = mygo.App.Dock.SetIcon(appDockIconPNG)
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:     "TailCarry",
 		Width:     960,
