@@ -175,6 +175,8 @@ func (b *darwinBackend) ChangeCount() uint64 {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := objcAutoreleasePoolPush()
 	defer objcAutoreleasePoolPop(pool)
 	pb := objc.Send[objc.ID](objc.ID(clsNSPasteboard), selGeneralPasteboard)
@@ -190,6 +192,8 @@ func (b *darwinBackend) Read(maxImageBytes int64) (Item, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := objcAutoreleasePoolPush()
 	defer objcAutoreleasePoolPop(pool)
 
@@ -308,6 +312,8 @@ func (b *darwinBackend) Write(it Item) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := objcAutoreleasePoolPush()
 	defer objcAutoreleasePoolPop(pool)
 

@@ -42,7 +42,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.11.0"
+var version = "0.11.1"
 
 const (
 	paneChat      = "chat"
@@ -270,6 +270,7 @@ func resolveInitialInbox() string {
 }
 
 func main() {
+	initDesktopLog()
 	updater.CleanupOld()
 	inboxFlag := flag.String("inbox", "", "directory to save received files and messages")
 	portFlag := flag.Int("port", peerapi.DefaultPort, "TCP port to listen on Tailscale IPs")
@@ -357,7 +358,6 @@ func main() {
 				})
 			},
 		})
-		app.clipSync.Start(ctx)
 		app.peerSrv = &peerapi.Server{
 			TS:        ts,
 			Store:     st,
@@ -436,6 +436,9 @@ func (a *desktopApp) onReady() {
 
 	if a.showTray {
 		a.setupTray()
+	}
+	if a.clipSync != nil {
+		a.clipSync.Start(a.ctx)
 	}
 	a.startEventWatcher()
 	go a.periodicRefresh()
