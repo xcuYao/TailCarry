@@ -67,11 +67,7 @@ func checkFromBase(ctx context.Context, repoBaseURL, wantAsset, currentVersion s
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 
-	noRedirect := &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	noRedirect := newHTTPClient(false)
 	targetURL := strings.TrimRight(repoBaseURL, "/") + "/releases/latest"
 	var tag string
 	resolvedBase := strings.TrimRight(repoBaseURL, "/")
@@ -252,7 +248,7 @@ func fetchChecksums(ctx context.Context, url string) (map[string]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := newHTTPClient(true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +278,7 @@ func downloadFile(ctx context.Context, url, dst string, progress func(downloaded
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := newHTTPClient(true).Do(req)
 	if err != nil {
 		return "", err
 	}
