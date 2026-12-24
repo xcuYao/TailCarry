@@ -42,7 +42,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.12.2"
+var version = "0.13.0"
 
 const (
 	paneClipboard = "clipboard"
@@ -73,37 +73,37 @@ type brandPalette struct {
 func paletteFor(dark bool) brandPalette {
 	if dark {
 		return brandPalette{
-			primary:     ui.Hex("#A6896F"),
-			primaryDark: ui.Hex("#B89B82"),
-			primaryText: ui.Hex("#1A1614"),
-			soft:        ui.Hex("#2A2420"),
-			coral:       ui.Hex("#E85D4A"),
-			sidebarBg:   ui.Hex("#1B1816"),
-			mainBg:      ui.Hex("#141210"),
-			cardBg:      ui.Hex("#231F1C"),
-			border:      ui.Hex("#332D28"),
-			text:        ui.Hex("#F2ECE6"),
-			muted:       ui.Hex("#9E9287"),
-			ok:          ui.Hex("#22C55E"),
-			warn:        ui.Hex("#F59E0B"),
-			offline:     ui.Hex("#94A3B8"),
+			primary:     ui.Hex("#0A84FF"),
+			primaryDark: ui.Hex("#409CFF"),
+			primaryText: ui.Hex("#FFFFFF"),
+			soft:        ui.Hex("#2C2C2E"),
+			coral:       ui.Hex("#FF453A"),
+			sidebarBg:   ui.Hex("#1C1C1E"),
+			mainBg:      ui.Hex("#141416"),
+			cardBg:      ui.Hex("#1F1F22"),
+			border:      ui.Hex("#2C2C2E"),
+			text:        ui.Hex("#F5F5F7"),
+			muted:       ui.Hex("#8E8E93"),
+			ok:          ui.Hex("#30D158"),
+			warn:        ui.Hex("#FF9F0A"),
+			offline:     ui.Hex("#636366"),
 		}
 	}
 	return brandPalette{
-		primary:     ui.Hex("#8B6D54"),
-		primaryDark: ui.Hex("#755A44"),
+		primary:     ui.Hex("#007AFF"),
+		primaryDark: ui.Hex("#0062CC"),
 		primaryText: ui.Hex("#FFFFFF"),
-		soft:        ui.Hex("#F3ECE4"),
-		coral:       ui.Hex("#E85D4A"),
-		sidebarBg:   ui.Hex("#FAF7F2"),
+		soft:        ui.Hex("#E8E8ED"),
+		coral:       ui.Hex("#FF3B30"),
+		sidebarBg:   ui.Hex("#F5F5F7"),
 		mainBg:      ui.Hex("#FFFFFF"),
-		cardBg:      ui.Hex("#F8F4EF"),
-		border:      ui.Hex("#E8DFD5"),
-		text:        ui.Hex("#2D241E"),
-		muted:       ui.Hex("#8A7B6E"),
-		ok:          ui.Hex("#16A34A"),
-		warn:        ui.Hex("#D97706"),
-		offline:     ui.Hex("#94A3B8"),
+		cardBg:      ui.Hex("#F9F9FB"),
+		border:      ui.Hex("#E5E5EA"),
+		text:        ui.Hex("#1D1D1F"),
+		muted:       ui.Hex("#86868B"),
+		ok:          ui.Hex("#34C759"),
+		warn:        ui.Hex("#FF9500"),
+		offline:     ui.Hex("#AEAEB2"),
 	}
 }
 
@@ -991,7 +991,7 @@ func (a *desktopApp) view(c *ui.Context) {
 			ui.Spacer(c)
 			ui.Divider(c)
 
-			// Compact Online Peers Summary Card at sidebar bottom
+			// Compact Online Peers Summary at sidebar bottom (borderless)
 			var readyPeers []peerItem
 			onlineCount := 0
 			for _, p := range a.peers {
@@ -1002,10 +1002,10 @@ func (a *desktopApp) view(c *ui.Context) {
 					readyPeers = append(readyPeers, p)
 				}
 			}
-			ui.Column(c).FillWidth().Padding(10, 10).Gap(6).Children(func() {
+			ui.Column(c).FillWidth().Padding(10, 12).Gap(4).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Textf(c, "在线设备 (%d 就绪)", len(readyPeers)).FontSize(11).Bold().TextColor(pal.muted).Grow(1)
-					a.renderIconButton(c, "side-refresh", iconRefresh, "刷新设备状态", false, a.refreshing, false, pal, a.refreshPeersAsync)
+					ui.Textf(c, "在线设备 (%d)", len(readyPeers)).FontSize(11).Bold().TextColor(pal.muted).Grow(1)
+					a.renderGhostIconButton(c, "side-refresh", iconRefresh, "刷新设备", false, a.refreshing, pal, a.refreshPeersAsync)
 				})
 				if len(readyPeers) > 0 {
 					shown := readyPeers
@@ -1014,8 +1014,7 @@ func (a *desktopApp) view(c *ui.Context) {
 					}
 					for _, p := range shown {
 						p := p
-						row := ui.Row(c.Key("side-peer-"+p.Name)).FillWidth().Padding(6, 8).Radius(8).Gap(7).AlignItems(ui.Center).
-							Background(pal.mainBg).Border(1, pal.border)
+						row := ui.Row(c.Key("side-peer-"+p.Name)).FillWidth().Padding(5, 6).Radius(7).Gap(7).AlignItems(ui.Center)
 						if row.Hovered() {
 							row.Background(pal.soft)
 						}
@@ -1059,22 +1058,22 @@ func (a *desktopApp) view(c *ui.Context) {
 }
 
 func (a *desktopApp) renderNavItem(c *ui.Context, key string, ic *ui.SVG, label string, active, liveDot bool, badge int, pal brandPalette, onClick func()) {
-	row := ui.Row(c.Key(key)).FillWidth().Padding(9, 12).Radius(9).Gap(10).AlignItems(ui.Center)
+	row := ui.Row(c.Key(key)).FillWidth().Padding(8, 11).Radius(8).Gap(9).AlignItems(ui.Center)
 	fg := pal.text
 	icCol := pal.muted
 	if active {
-		row.Background(pal.soft).Border(1, pal.primary.Alpha(0.35))
-		fg = pal.primary
+		row.Background(pal.soft)
+		fg = pal.text
 		icCol = pal.primary
 	} else if row.Hovered() {
-		row.Background(pal.soft.Alpha(0.65))
-		icCol = pal.primary
+		row.Background(pal.soft.Alpha(0.6))
+		icCol = pal.text
 	}
 	if row.Clicked() {
 		onClick()
 	}
 	row.Children(func() {
-		ui.Icon(c, ic).Width(16).Height(16).TextColor(icCol)
+		ui.Icon(c, ic).Width(15).Height(15).TextColor(icCol)
 		ui.Text(c, label).FontSize(13).Bold().TextColor(fg).Grow(1)
 		if liveDot {
 			ui.Box(c).Width(7).Height(7).Radius(4).Background(pal.ok)

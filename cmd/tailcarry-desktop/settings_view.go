@@ -102,9 +102,9 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 			ui.Column(c).FillWidth().Padding(20, 24).Gap(16).Children(func() {
 				// Card 1: Inbox path
 				ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
-					ui.Column(c).Gap(3).Children(func() {
-						ui.Text(c, "默认收件箱路径").FontSize(14).Bold().TextColor(pal.text)
-						ui.Text(c, "其他设备发来的文件和消息日志（messages.log）将保存到此目录，修改后立即生效。").FontSize(12).TextColor(pal.muted).Wrap()
+					ui.Column(c).Gap(2).Children(func() {
+						ui.Text(c, "收件箱路径").FontSize(14).Bold().TextColor(pal.text)
+						ui.Text(c, "接收的文件将保存到此目录").FontSize(12).TextColor(pal.muted)
 					})
 
 					ui.Box(c).FillWidth().Padding(10, 12).Radius(8).Border(1, pal.border).Background(pal.mainBg).Children(func() {
@@ -123,9 +123,9 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 				// Card 1.5: macOS menu bar (status bar) icon toggle
 				if runtime.GOOS == "darwin" {
 					ui.Row(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(14).Children(func() {
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							ui.Text(c, "在顶部状态栏显示图标").FontSize(14).Bold().TextColor(pal.text)
-							ui.Text(c, "macOS 默认关闭以保持顶部状态栏整洁；开启后可在右上角菜单栏快速切换窗口与打开收件箱，修改立即生效。").FontSize(12).TextColor(pal.muted).Wrap()
+							ui.Text(c, "快速推送剪贴板、打开收件箱或切换窗口").FontSize(12).TextColor(pal.muted)
 						})
 						show := a.showTray
 						if ui.Switch(c.Key("cfg-show-tray"), &show).Changed() {
@@ -213,12 +213,12 @@ func (a *desktopApp) renderClipboardSettingsCard(c *ui.Context, pal brandPalette
 	supported := clipboard.Supported()
 	ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, "剪贴板同步（文字与图片）").FontSize(14).Bold().TextColor(pal.text)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, "剪贴板同步").FontSize(14).Bold().TextColor(pal.text)
 				if !supported {
-					ui.Text(c, "当前操作系统暂不支持剪贴板同步（目前支持 macOS 与 Windows）。").FontSize(12).TextColor(pal.warn).Wrap()
+					ui.Text(c, "当前操作系统暂不支持（支持 macOS 与 Windows）").FontSize(12).TextColor(pal.warn)
 				} else {
-					ui.Text(c, "在 Tailnet 内点对点同步文字与 PNG 图片，自动跳过 1Password 等密码管理器标记的敏感内容，并保留最近 20 条内存历史。").FontSize(12).TextColor(pal.muted).Wrap()
+					ui.Text(c, "自动同步文字与 PNG 图片，跳过密码管理器敏感内容").FontSize(12).TextColor(pal.muted)
 				}
 			})
 			if supported {
@@ -271,6 +271,26 @@ func (a *desktopApp) renderClipboardSettingsCard(c *ui.Context, pal brandPalette
 				a.renderPillButton(c, "cfg-clip-push-now", iconSend, pushLbl, true, a.clipPushing, pal, a.pushClipboardAsync)
 			})
 		}
+	})
+}
+
+func (a *desktopApp) renderGhostIconButton(c *ui.Context, key string, ic *ui.SVG, tip string, active, disabled bool, pal brandPalette, onClick func()) {
+	btn := ui.Box(c.Key(key)).Width(28).Height(28).Radius(7).Center().Tooltip(tip)
+	icCol := pal.muted
+	if active {
+		btn.Background(pal.primary.Alpha(0.12))
+		icCol = pal.primary
+	} else if !disabled && btn.Hovered() {
+		btn.Background(pal.soft)
+		icCol = pal.text
+	}
+	if disabled {
+		btn.Opacity(0.4)
+	} else if btn.Clicked() {
+		onClick()
+	}
+	btn.Children(func() {
+		ui.Icon(c, ic).Width(14).Height(14).TextColor(icCol)
 	})
 }
 

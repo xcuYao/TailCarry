@@ -339,4 +339,22 @@ func TestDisabledAndManualModeAndHistory(t *testing.T) {
 	if len(res.SentPeers) != 1 || res.SentPeers[0] != "win" {
 		t.Fatalf("SentPeers = %v, want [win]", res.SentPeers)
 	}
+
+	// Pinning an entry keeps it at the top and protects it from eviction.
+	pinTarget := s.History()[5]
+	pinned, ok := s.TogglePinHistory(pinTarget.ID)
+	if !ok || !pinned {
+		t.Fatalf("TogglePinHistory = (%v, %v), want (true, true)", pinned, ok)
+	}
+	for i := 26; i <= 50; i++ {
+		be.simulateUserCopy(Item{Type: TypeText, Data: []byte(fmt.Sprintf("item-%d", i))})
+		s.PollOnce(ctx)
+	}
+	histAfter := s.History()
+	if len(histAfter) != DefaultHistoryLimit {
+		t.Fatalf("history len after pin+evict = %d, want %d", len(histAfter), DefaultHistoryLimit)
+	}
+	if !histAfter[0].Pinned || histAfter[0].ID != pinTarget.ID {
+		t.Fatalf("pinned item was not kept at top: got %+v", histAfter[0])
+	}
 }

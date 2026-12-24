@@ -328,20 +328,25 @@ func (a *desktopApp) renderDevicesTab(c *ui.Context, pal brandPalette) {
 		return
 	}
 
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		for _, p := range a.peers {
+	ui.Column(c).FillWidth().Children(func() {
+		for idx, p := range a.peers {
 			p := p
+			if idx > 0 {
+				ui.Divider(c)
+			}
 			showDetail := a.detailPeer == p.Name
-			ui.Column(c.Key("dev-card-"+p.Name)).FillWidth().Radius(12).Border(1, pal.border).Background(pal.cardBg).Children(func() {
-				ui.Row(c).FillWidth().Padding(12, 14).AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.Box(c).Width(9).Height(9).Radius(5).Background(peerDotColor(p, pal))
+			ui.Column(c.Key("dev-card-" + p.Name)).FillWidth().Children(func() {
+				row := ui.Row(c).FillWidth().Padding(11, 6).Radius(8).AlignItems(ui.Center).Gap(10)
+				if row.Hovered() {
+					row.Background(pal.cardBg)
+				}
+				row.Children(func() {
+					ui.Box(c).Width(8).Height(8).Radius(4).Background(peerDotColor(p, pal))
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 							ui.Text(c, p.Name).FontSize(13).Bold().TextColor(pal.text)
 							lbl, col := peerBadge(p, pal)
-							ui.Box(c).Padding(2, 7).Radius(9).Background(col.Alpha(0.14)).Children(func() {
-								ui.Text(c, lbl).FontSize(10).Bold().TextColor(col)
-							})
+							ui.Text(c, lbl).FontSize(11).TextColor(col)
 						})
 						ip, _ := p.PrimaryIP()
 						sub := fmt.Sprintf("%s · %s", p.OS, ip)
@@ -354,25 +359,25 @@ func (a *desktopApp) renderDevicesTab(c *ui.Context, pal brandPalette) {
 						}
 						ui.Text(c, sub).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).SingleLine().MaxLines(1)
 					})
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
 						if p.Ready {
-							a.renderIconButton(c, "dev-send-"+p.Name, iconFolder, "向此设备传文件", false, false, false, pal, func() {
+							a.renderGhostIconButton(c, "dev-send-"+p.Name, iconFolder, "向此设备传文件", false, false, pal, func() {
 								a.selected = p.Name
 								a.activePane = paneFiles
 							})
 						}
 						if p.Online {
 							ps := a.pingResults[p.Name]
-							a.renderIconButton(c, "dev-ping-"+p.Name, iconGauge, "测速", false, ps.Loading, false, pal, func() {
+							a.renderGhostIconButton(c, "dev-ping-"+p.Name, iconGauge, "测速", false, ps.Loading, pal, func() {
 								a.pingOneAsync(p)
 							})
 						}
 						if p.Online && !strings.EqualFold(p.OS, "windows") {
-							a.renderIconButton(c, "dev-ssh-"+p.Name, iconTerminal, "SSH 连接", false, false, false, pal, func() {
+							a.renderGhostIconButton(c, "dev-ssh-"+p.Name, iconTerminal, "SSH 连接", false, false, pal, func() {
 								a.openPeerSSH(p)
 							})
 						}
-						a.renderIconButton(c, "dev-info-"+p.Name, iconInfo, "节点深度详情", showDetail, false, false, pal, func() {
+						a.renderGhostIconButton(c, "dev-info-"+p.Name, iconInfo, "节点深度详情", showDetail, false, pal, func() {
 							if a.detailPeer == p.Name {
 								a.detailPeer = ""
 							} else {

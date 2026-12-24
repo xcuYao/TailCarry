@@ -193,9 +193,9 @@ func (a *desktopApp) thumbForClip(e clipboard.HistoryEntry) *ui.Bitmap {
 
 func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
-		// Header: Title + Inline Enable Switch + Mode Switcher + Actions
-		ui.Row(c).FillWidth().MinWidth(0).Padding(14, 20).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, "剪贴板同步").FontSize(16).Bold().TextColor(pal.text)
+		// Header: Title + Native Switch + Segmented Mode + Actions
+		ui.Row(c).FillWidth().MinWidth(0).Padding(12, 20).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, "剪贴板").FontSize(15).Bold().TextColor(pal.text)
 
 			if clipboard.Supported() {
 				enabled := a.clipCfg.Enabled
@@ -204,19 +204,17 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 				}
 				if a.clipCfg.Enabled {
 					mode := a.clipCfg.EffectiveMode()
-					ui.Row(c).Padding(2).Radius(9).Background(pal.cardBg).Border(1, pal.border).Gap(2).Children(func() {
-						a.renderModeChip(c, "clip-mode-auto", "自动同步", mode == config.ClipboardModeAuto, pal, func() {
+					ui.Row(c).Padding(2).Radius(8).Background(pal.sidebarBg).Gap(2).Children(func() {
+						a.renderModeChip(c, "clip-mode-auto", "自动", mode == config.ClipboardModeAuto, pal, func() {
 							a.setClipboardMode(config.ClipboardModeAuto)
 						})
-						a.renderModeChip(c, "clip-mode-manual", "手动推送", mode == config.ClipboardModeManual, pal, func() {
+						a.renderModeChip(c, "clip-mode-manual", "手动", mode == config.ClipboardModeManual, pal, func() {
 							a.setClipboardMode(config.ClipboardModeManual)
 						})
 					})
 				}
 			} else {
-				ui.Box(c).Padding(3, 9).Radius(10).Background(pal.cardBg).Children(func() {
-					ui.Text(c, "当前平台不支持").FontSize(11).TextColor(pal.warn)
-				})
+				ui.Text(c, "当前平台不支持").FontSize(11).TextColor(pal.warn)
 			}
 
 			ui.Spacer(c)
@@ -225,8 +223,8 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 			if a.clipPushing {
 				pushLbl = "推送中…"
 			}
-			a.renderPillButton(c, "clip-hdr-push", iconSend, pushLbl, true, a.clipPushing || !clipboard.Supported(), pal, a.pushClipboardAsync)
-			a.renderPillButton(c, "clip-hdr-clear", iconTrash, "清空", false, len(a.clipHistory) == 0, pal, func() {
+			a.renderPillButton(c, "clip-hdr-push", iconSend, pushLbl, false, a.clipPushing || !clipboard.Supported(), pal, a.pushClipboardAsync)
+			a.renderGhostIconButton(c, "clip-hdr-clear", iconTrash, "清空历史", false, len(a.clipHistory) == 0, pal, func() {
 				if a.clipSync != nil {
 					a.clipSync.ClearHistory()
 					a.clipHistory = nil
@@ -237,9 +235,9 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 		})
 		ui.Divider(c)
 
-		// Search & filter bar
-		ui.Row(c).FillWidth().Padding(10, 20).AlignItems(ui.Center).Gap(8).Background(pal.sidebarBg).Children(func() {
-			ui.TextInput(c.Key("clip-search-input"), &a.clipSearch).Grow(1).MinWidth(140).Placeholder("搜索历史记录…")
+		// Compact search & filter strip
+		ui.Row(c).FillWidth().Padding(8, 20).AlignItems(ui.Center).Gap(8).Background(pal.mainBg).Children(func() {
+			ui.TextInput(c.Key("clip-search-input"), &a.clipSearch).Grow(1).MinWidth(140).Placeholder("搜索历史…")
 			filters := []struct {
 				id    string
 				label string
@@ -251,26 +249,24 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 			for _, f := range filters {
 				f := f
 				active := a.clipFilter == f.id
-				btn := ui.Box(c.Key("clip-flt-"+f.id)).Padding(5, 11).Radius(8)
+				btn := ui.Box(c.Key("clip-flt-"+f.id)).Padding(4, 10).Radius(7)
 				if active {
-					btn.Background(pal.primary)
+					btn.Background(pal.soft)
 				} else if btn.Hovered() {
-					btn.Background(pal.soft).Border(1, pal.border)
-				} else {
-					btn.Background(pal.mainBg).Border(1, pal.border)
+					btn.Background(pal.cardBg)
 				}
 				if btn.Clicked() {
 					a.clipFilter = f.id
 				}
 				btn.Children(func() {
-					fg := pal.text
+					fg := pal.muted
 					if active {
-						fg = pal.primaryText
+						fg = pal.text
 					}
 					ui.Text(c, f.label).FontSize(12).Bold().TextColor(fg)
 				})
 			}
-			ui.Textf(c, "最近 %d/%d 条", len(a.clipHistory), clipboard.DefaultHistoryLimit).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).Shrink(0)
+			ui.Textf(c, "%d / %d", len(a.clipHistory), clipboard.DefaultHistoryLimit).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).Shrink(0)
 		})
 		ui.Divider(c)
 
@@ -289,50 +285,50 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 			visible = append(visible, e)
 		}
 
-		// History body
+		// Borderless hairline-divided history list
 		ui.Scroll(c.Key("clip-hist-scroll")).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(16, 20).Gap(10).Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
 				if len(visible) == 0 {
-					ui.Column(c).FillWidth().Padding(48, 24).Gap(10).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, iconClipboard).Width(32).Height(32).TextColor(pal.muted)
+					ui.Column(c).FillWidth().Padding(56, 24).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, iconClipboard).Width(28).Height(28).TextColor(pal.muted)
 						if !a.clipCfg.Enabled && len(a.clipHistory) == 0 {
-							ui.Text(c, "剪贴板同步尚未开启").FontSize(14).Bold().TextColor(pal.text)
-							ui.Text(c, "开启后将自动记录最近 20 条文字与图片，点击任意条目即可写回本机剪贴板粘贴。").FontSize(12).TextColor(pal.muted).Wrap()
-							a.renderPillButton(c, "clip-empty-go-cfg", iconSettings, "前往设置开启", true, false, pal, func() {
-								a.activePane = paneSettings
-							})
+							ui.Text(c, "剪贴板同步已关闭").FontSize(14).Bold().TextColor(pal.text)
+							ui.Text(c, "打开顶部开关即可自动同步文字与图片").FontSize(12).TextColor(pal.muted)
 						} else if len(a.clipHistory) == 0 {
-							ui.Text(c, "暂无剪贴板历史").FontSize(14).Bold().TextColor(pal.text)
-							ui.Text(c, "复制文字或图片后会自动出现在这里（最多保留最近 20 条，退出应用自动清空）。").FontSize(12).TextColor(pal.muted).Wrap()
+							ui.Text(c, "暂无历史记录").FontSize(14).Bold().TextColor(pal.text)
+							ui.Text(c, "复制文字或图片后会自动出现在这里").FontSize(12).TextColor(pal.muted)
 						} else {
-							ui.Text(c, "没有匹配的历史记录").FontSize(13).TextColor(pal.muted)
+							ui.Text(c, "没有匹配的记录").FontSize(13).TextColor(pal.muted)
 						}
 					})
 					return
 				}
 
 				for idx, entry := range visible {
+					if idx > 0 {
+						ui.Divider(c)
+					}
 					a.renderClipboardHistoryCard(c, idx, entry, pal)
 				}
 			})
 		})
 
-		// Footer status bar
-		ui.Row(c).FillWidth().MinWidth(0).Padding(5, 18, 8, 18).Gap(12).AlignItems(ui.Center).Background(pal.sidebarBg).Children(func() {
+		// Slim footer status bar
+		ui.Divider(c)
+		ui.Row(c).FillWidth().MinWidth(0).Padding(5, 20, 6, 20).Gap(12).AlignItems(ui.Center).Background(pal.sidebarBg).Children(func() {
 			ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
-			ui.Text(c, "点击卡片即可复制回本机剪贴板").FontSize(11).TextColor(pal.muted).Shrink(0)
+			ui.Text(c, "点击任意行写回本机剪贴板").FontSize(11).TextColor(pal.muted).Shrink(0)
 		})
 	})
 }
 
 func (a *desktopApp) renderModeChip(c *ui.Context, key, label string, active bool, pal brandPalette, onClick func()) {
-	chip := ui.Box(c.Key(key)).Padding(4, 10).Radius(7)
+	chip := ui.Box(c.Key(key)).Padding(3, 10).Radius(6)
 	fg := pal.muted
 	if active {
-		chip.Background(pal.primary)
-		fg = pal.primaryText
+		chip.Background(pal.mainBg)
+		fg = pal.text
 	} else if chip.Hovered() {
-		chip.Background(pal.soft)
 		fg = pal.text
 	}
 	if chip.Clicked() && !active {
@@ -343,33 +339,30 @@ func (a *desktopApp) renderModeChip(c *ui.Context, key, label string, active boo
 	})
 }
 
-func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, idx int, e clipboard.HistoryEntry, pal brandPalette) {
-	card := ui.Row(c.Key("clip-card-"+e.ID)).FillWidth().Padding(12, 14).Radius(12).
-		Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(12)
-	if card.Hovered() {
-		card.Background(pal.soft).Border(1, pal.primary.Alpha(0.45))
+func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboard.HistoryEntry, pal brandPalette) {
+	row := ui.Row(c.Key("clip-row-"+e.ID)).FillWidth().Padding(13, 20).AlignItems(ui.Center).Gap(12)
+	if row.Hovered() {
+		row.Background(pal.cardBg)
 	}
-	if card.Clicked() {
+	if row.Clicked() {
 		a.useClipboardHistory(e.ID)
 	}
-	card.Children(func() {
-		// Left badge: index or image thumbnail
+	row.Children(func() {
+		// Left visual anchor: pinned indicator or image thumbnail
 		if e.Type == clipboard.TypeImage {
 			if bmp := a.thumbForClip(e); bmp != nil {
-				ui.Image(c, bmp).Width(64).Height(48).Radius(8)
+				ui.Image(c, bmp).Width(52).Height(40).Radius(6)
 			} else {
-				ui.Box(c).Width(64).Height(48).Radius(8).Center().Background(pal.mainBg).Border(1, pal.border).Children(func() {
-					ui.Icon(c, iconImage).Width(20).Height(20).TextColor(pal.primary)
+				ui.Box(c).Width(52).Height(40).Radius(6).Center().Background(pal.sidebarBg).Children(func() {
+					ui.Icon(c, iconImage).Width(18).Height(18).TextColor(pal.muted)
 				})
 			}
-		} else {
-			ui.Box(c).Width(30).Height(30).Radius(8).Center().Background(pal.mainBg).Border(1, pal.border).Children(func() {
-				ui.Textf(c, "%d", idx+1).FontSize(11).Bold().TextColor(pal.muted)
-			})
+		} else if e.Pinned {
+			ui.Icon(c, iconPin).Width(14).Height(14).TextColor(pal.primary)
 		}
 
-		// Middle content preview + metadata
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+		// Middle: clean 2-line content + metadata
+		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			if e.Type == clipboard.TypeImage {
 				dim := "PNG 图片"
 				if e.Width > 0 && e.Height > 0 {
@@ -377,8 +370,8 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, idx int, e clipbo
 				}
 				ui.Text(c, dim).FontSize(13).Bold().TextColor(pal.text)
 			} else {
-				preview := clipTextPreview(string(e.Data), 180)
-				ui.Text(c, preview).FontSize(13).TextColor(pal.text).Wrap().MaxLines(3)
+				preview := clipTextPreview(string(e.Data), 160)
+				ui.Text(c, preview).FontSize(13).TextColor(pal.text).Wrap().MaxLines(2)
 			}
 
 			originLbl := e.Origin
@@ -386,22 +379,42 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, idx int, e clipbo
 				originLbl = "本机"
 			}
 			meta := fmt.Sprintf("%s · %s · %s", originLbl, fmtBytes(int64(e.Size)), formatRelativeTime(e.Timestamp))
-			ui.Text(c, meta).FontSize(11).TextColor(pal.muted)
-
-			if timingLine := formatClipTiming(e); timingLine != "" {
-				ui.Text(c, timingLine).FontSize(10).TextColor(pal.muted).Wrap()
+			if e.Pinned {
+				meta = "已置顶 · " + meta
 			}
+			ui.Text(c, meta).FontSize(11).TextColor(pal.muted)
 		})
 
-		// Right action icons: Copy to local, Push to peers, Delete
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			a.renderIconButton(c, "clip-use-"+e.ID, iconCopy, "复制到本机剪贴板", false, false, false, pal, func() {
+		// Right: compact latency tag (hover tooltip for breakdown) + frameless ghost actions
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if shortMs, fullTip := formatClipTimingCompact(e); shortMs != "" {
+				ui.Box(c.Key("clip-ms-"+e.ID)).Padding(2, 6).Radius(5).Background(pal.sidebarBg).Tooltip(fullTip).Children(func() {
+					ui.Text(c, shortMs).FontSize(10).FontFeatures("tnum").TextColor(pal.muted)
+				})
+			}
+			pinTip := "置顶（不被上限淘汰）"
+			if e.Pinned {
+				pinTip = "取消置顶"
+			}
+			a.renderGhostIconButton(c, "clip-pin-"+e.ID, iconPin, pinTip, e.Pinned, false, pal, func() {
+				if a.clipSync != nil {
+					if pinned, ok := a.clipSync.TogglePinHistory(e.ID); ok {
+						a.clipHistory = a.clipSync.History()
+						if pinned {
+							a.statusText = "已置顶该条剪贴板记录"
+						} else {
+							a.statusText = "已取消置顶"
+						}
+					}
+				}
+			})
+			a.renderGhostIconButton(c, "clip-use-"+e.ID, iconCopy, "复制到本机", false, false, pal, func() {
 				a.useClipboardHistory(e.ID)
 			})
-			a.renderIconButton(c, "clip-push-"+e.ID, iconSend, "复制并推送到其他设备", false, a.clipPushing, false, pal, func() {
+			a.renderGhostIconButton(c, "clip-push-"+e.ID, iconSend, "推送到其他设备", false, a.clipPushing, pal, func() {
 				a.pushClipboardHistoryAsync(e.ID)
 			})
-			a.renderIconButton(c, "clip-del-"+e.ID, iconTrash, "删除此条历史", false, false, false, pal, func() {
+			a.renderGhostIconButton(c, "clip-del-"+e.ID, iconTrash, "删除", false, false, pal, func() {
 				if a.clipSync != nil {
 					a.clipSync.DeleteHistory(e.ID)
 					a.clipHistory = a.clipSync.History()
@@ -409,6 +422,21 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, idx int, e clipbo
 			})
 		})
 	})
+}
+
+func formatClipTimingCompact(e clipboard.HistoryEntry) (string, string) {
+	t := e.Timing
+	if !t.HasData() {
+		return "", ""
+	}
+	full := formatClipTiming(e)
+	if e.Local {
+		if t.PushRTTMs > 0 {
+			return fmt.Sprintf("%dms", t.PushRTTMs), full
+		}
+		return fmt.Sprintf("%dms", t.ReadMs+t.EncodeMs), full
+	}
+	return fmt.Sprintf("%dms", t.TotalMs()), full
 }
 
 func clipTextPreview(s string, maxRunes int) string {

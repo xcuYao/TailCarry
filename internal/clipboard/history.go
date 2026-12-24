@@ -16,6 +16,7 @@ type HistoryEntry struct {
 	Hash      string
 	Origin    string
 	Local     bool
+	Pinned    bool
 	Size      int
 	Width     int
 	Height    int
@@ -62,14 +63,50 @@ func (h *History) Add(e HistoryEntry) {
 	defer h.mu.Unlock()
 	for i, existing := range h.entries {
 		if existing.Hash == e.Hash {
+			if existing.Pinned {
+				e.Pinned = true
+			}
 			h.entries = append(h.entries[:i], h.entries[i+1:]...)
 			break
 		}
 	}
 	h.entries = append([]HistoryEntry{e}, h.entries...)
-	if len(h.entries) > h.limit {
-		h.entries = h.entries[:h.limit]
+	h.normalizeLocked()
+}
+
+// TogglePin toggles the Pinned flag on the entry with the given ID.
+// Pinned entries stay at the top and are never evicted by the 20-item cap.
+func (h *History) TogglePin(id string) (bool, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := range h.entries {
+		if h.entries[i].ID == id {
+			h.entries[i].Pinned = !h.entries[i].Pinned
+			pinned := h.entries[i].Pinned
+			h.normalizeLocked()
+			return pinned, true
+		}
 	}
+	return false, false
+}
+
+func (h *History) normalizeLocked() {
+	var pinned, regular []HistoryEntry
+	for _, e := range h.entries {
+		if e.Pinned {
+			pinned = append(pinned, e)
+		} else {
+			regular = append(regular, e)
+		}
+	}
+	maxRegular := h.limit - len(pinned)
+	if maxRegular < 0 {
+		maxRegular = 0
+	}
+	if len(regular) > maxRegular {
+		regular = regular[:maxRegular]
+	}
+	h.entries = append(pinned, regular...)
 }
 
 // List returns a shallow snapshot of all entries (newest first).

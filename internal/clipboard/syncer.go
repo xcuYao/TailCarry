@@ -565,6 +565,16 @@ func (s *Syncer) DeleteHistory(id string) {
 	}
 }
 
+// TogglePinHistory pins or unpins a history entry so it stays at the top
+// and is never evicted by the 20-item cap.
+func (s *Syncer) TogglePinHistory(id string) (bool, bool) {
+	pinned, ok := s.history.TogglePin(id)
+	if ok {
+		s.emit(SyncEvent{Kind: "history"})
+	}
+	return pinned, ok
+}
+
 // ClearHistory removes all entries from the clipboard history.
 func (s *Syncer) ClearHistory() {
 	s.history.Clear()
