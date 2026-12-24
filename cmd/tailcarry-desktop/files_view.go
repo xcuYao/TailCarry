@@ -12,18 +12,19 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"tailcarry/internal/events"
+	"tailcarry/internal/i18n"
 	"tailcarry/internal/tsclient"
 )
 
 func (a *desktopApp) sendFilesAsync(paths []string) {
 	peer, ok := a.selectedPeer()
 	if !ok {
-		a.statusText = "请先选择一台目标设备"
+		a.statusText = i18n.T("files.select_first")
 		a.invalidate()
 		return
 	}
 	if a.sending {
-		a.statusText = "正在传输其他文件，请稍候…"
+		a.statusText = i18n.T("files.busy")
 		a.invalidate()
 		return
 	}
@@ -45,13 +46,13 @@ func (a *desktopApp) sendFilesAsync(paths []string) {
 		}{path: p, name: filepath.Base(p), size: st.Size()})
 	}
 	if len(files) == 0 {
-		a.statusText = "未找到可发送的文件（暂不支持直接发送文件夹）"
+		a.statusText = i18n.T("files.no_valid")
 		a.invalidate()
 		return
 	}
 
 	a.sending = true
-	a.statusText = fmt.Sprintf("正在发送 %d 个文件给 %s…", len(files), peer.Name)
+	a.statusText = i18n.Tf("files.sending_n", len(files), peer.Name)
 	a.invalidate()
 
 	go func(target tsclient.Peer) {
@@ -64,9 +65,9 @@ func (a *desktopApp) sendFilesAsync(paths []string) {
 		mygo.RunOnMain(func() {
 			a.sending = false
 			if len(errs) > 0 {
-				a.statusText = "部分发送失败：" + strings.Join(errs, "；")
+				a.statusText = i18n.Tf("files.partial_fail", strings.Join(errs, "; "))
 			} else {
-				a.statusText = fmt.Sprintf("已发送 %d 个文件给 %s", len(files), target.Name)
+				a.statusText = i18n.Tf("files.sent_n", len(files), target.Name)
 			}
 			a.invalidate()
 		})
@@ -120,14 +121,14 @@ func (a *desktopApp) sendOneFilePath(target tsclient.Peer, path, name string, si
 func (a *desktopApp) pickAndSendFiles() {
 	peer, ok := a.selectedPeer()
 	if !ok {
-		a.statusText = "当前没有可用的目标设备"
+		a.statusText = i18n.T("files.select_first")
 		a.invalidate()
 		return
 	}
 	go func(targetName string) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:   a.win,
-			Title:    "选择要发送给 " + targetName + " 的文件",
+			Title:    i18n.Tf("files.pick_title", targetName),
 			Multiple: true,
 		})
 		if err != nil || len(paths) == 0 {
@@ -157,7 +158,7 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 
 		// Header: Title + Target peer pills + Open Inbox
 		ui.Row(c).FillWidth().MinWidth(0).Padding(12, 20).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, "传文件").FontSize(15).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("files.title")).FontSize(15).Bold().TextColor(pal.text)
 
 			var selectable []peerItem
 			for _, p := range a.peers {
@@ -194,11 +195,11 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 					}
 				})
 			} else {
-				ui.Text(c, "暂无在线设备").FontSize(12).TextColor(pal.muted)
+				ui.Text(c, i18n.T("files.no_online")).FontSize(12).TextColor(pal.muted)
 			}
 
 			ui.Spacer(c)
-			a.renderPillButton(c, "ft-open-inbox", iconFolder, "打开收件箱", false, false, pal, func() {
+			a.renderPillButton(c, "ft-open-inbox", iconFolder, i18n.T("files.open_inbox"), false, false, pal, func() {
 				_ = mygo.Shell.OpenPath(a.inbox)
 			})
 		})
@@ -218,19 +219,19 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 					dropCard.Children(func() {
 						ui.Icon(c, iconFolder).Width(24).Height(24).TextColor(pal.muted)
 						if hasPeer {
-							ui.Textf(c, "拖入文件发送给 %s", peer.Name).FontSize(13).Bold().TextColor(pal.text)
+							ui.Textf(c, i18n.T("files.drop_to"), peer.Name).FontSize(13).Bold().TextColor(pal.text)
 						} else {
-							ui.Text(c, "等待在线设备就绪").FontSize(13).Bold().TextColor(pal.text)
+							ui.Text(c, i18n.T("files.wait_peer")).FontSize(13).Bold().TextColor(pal.text)
 						}
-						pickLbl := "选择文件…"
+						pickLbl := i18n.T("files.pick")
 						if a.sending {
-							pickLbl = "正在传输…"
+							pickLbl = i18n.T("files.sending")
 						}
 						a.renderPillButton(c, "ft-pick-files", iconPlus, pickLbl, true, !hasPeer || a.sending, pal, a.pickAndSendFiles)
 					})
 				})
 
-				// 2. Active Transfers (clean inline strip)
+				// 2. Active Transfers
 				if len(a.transfers) > 0 {
 					ui.Divider(c)
 					ui.Column(c).FillWidth().Padding(12, 20).Gap(8).Background(pal.mainBg).Children(func() {
@@ -256,15 +257,15 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 
 				// 3. Recent Records section header
 				ui.Row(c).FillWidth().Padding(10, 20).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "最近记录").FontSize(12).Bold().TextColor(pal.muted)
+					ui.Text(c, i18n.T("files.recent")).FontSize(12).Bold().TextColor(pal.muted)
 					ui.Spacer(c)
 					filters := []struct {
 						id    string
 						label string
 					}{
-						{"", "全部"},
-						{"in", "收到"},
-						{"out", "发出"},
+						{"", i18n.T("common.all")},
+						{"in", i18n.T("files.filter_in")},
+						{"out", i18n.T("files.filter_out")},
 					}
 					for _, f := range filters {
 						f := f
@@ -289,7 +290,6 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 				})
 				ui.Divider(c)
 
-				// Filter file events (newest first)
 				var fileEvs []events.Event
 				for i := len(a.history) - 1; i >= 0; i-- {
 					ev := a.history[i]
@@ -307,7 +307,7 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 
 				if len(fileEvs) == 0 {
 					ui.Column(c).FillWidth().Padding(40, 20).Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "暂无传输记录").FontSize(13).TextColor(pal.muted)
+						ui.Text(c, i18n.T("files.empty")).FontSize(13).TextColor(pal.muted)
 					})
 				} else {
 					for idx, ev := range fileEvs {
@@ -324,7 +324,7 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 		ui.Divider(c)
 		ui.Row(c).FillWidth().MinWidth(0).Padding(5, 20, 6, 20).Gap(12).AlignItems(ui.Center).Background(pal.sidebarBg).Children(func() {
 			ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
-			ui.Textf(c, "收件箱：%s", singleLineSummary(a.inbox, 40)).FontSize(11).TextColor(pal.muted).Shrink(0)
+			ui.Textf(c, i18n.T("files.inbox_footer"), singleLineSummary(a.inbox, 40)).FontSize(11).TextColor(pal.muted).Shrink(0)
 		})
 	})
 }
@@ -357,16 +357,16 @@ func (a *desktopApp) renderFileRecordRow(c *ui.Context, ev events.Event, pal bra
 			}
 			meta := fmt.Sprintf("%s · %s · %s", dirText, fmtBytes(ev.Size), ev.Time.Local().Format("01-02 15:04"))
 			if ev.Error != "" {
-				meta += " · 失败: " + ev.Error
+				meta += " · " + i18n.T("common.failed") + ": " + ev.Error
 			}
 			ui.Text(c, meta).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).SingleLine().MaxLines(1)
 		})
 		if ev.Error != "" {
-			ui.Text(c, "失败").FontSize(11).Bold().TextColor(pal.coral)
+			ui.Text(c, i18n.T("common.failed")).FontSize(11).Bold().TextColor(pal.coral)
 		} else if !isOut && ev.SavedAs != "" {
-			revealLbl := "在文件夹中显示"
+			revealLbl := i18n.T("files.reveal_win")
 			if runtime.GOOS == "darwin" {
-				revealLbl = "在 Finder 中显示"
+				revealLbl = i18n.T("files.reveal_mac")
 			}
 			link := ui.Box(c.Key("frec-show-"+ev.ID)).Padding(4, 8).Radius(6)
 			if link.Hovered() {
@@ -379,7 +379,7 @@ func (a *desktopApp) renderFileRecordRow(c *ui.Context, ev events.Event, pal bra
 				ui.Text(c, revealLbl).FontSize(11).TextColor(pal.primary)
 			})
 		} else {
-			ui.Text(c, "已送达").FontSize(11).TextColor(pal.ok)
+			ui.Text(c, i18n.T("files.delivered")).FontSize(11).TextColor(pal.ok)
 		}
 	})
 }

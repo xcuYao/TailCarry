@@ -11,6 +11,7 @@ import (
 
 	"tailcarry/internal/clipboard"
 	"tailcarry/internal/config"
+	"tailcarry/internal/i18n"
 )
 
 func (a *desktopApp) setClipboardEnabled(on bool) {
@@ -20,15 +21,15 @@ func (a *desktopApp) setClipboardEnabled(on bool) {
 	}
 	if on {
 		if a.clipCfg.EffectiveMode() == config.ClipboardModeManual {
-			a.statusText = "已开启剪贴板同步（手动推送模式）"
+			a.statusText = i18n.T("clip.enabled_manual")
 		} else {
-			a.statusText = "已开启剪贴板自动同步"
+			a.statusText = i18n.T("clip.enabled_auto")
 		}
 	} else {
-		a.statusText = "已关闭剪贴板同步"
+		a.statusText = i18n.T("clip.disabled")
 	}
 	if err := a.saveConfig(); err != nil {
-		a.statusText = "保存配置失败：" + err.Error()
+		a.statusText = i18n.Tf("status.save_cfg_failed", err.Error())
 	}
 	a.invalidate()
 }
@@ -39,12 +40,12 @@ func (a *desktopApp) setClipboardMode(mode string) {
 		a.clipSync.UpdateConfig(a.ctx, a.clipCfg)
 	}
 	if mode == config.ClipboardModeManual {
-		a.statusText = "剪贴板同步已切换为：手动推送模式"
+		a.statusText = i18n.T("clip.mode_set_manual")
 	} else {
-		a.statusText = "剪贴板同步已切换为：自动同步模式"
+		a.statusText = i18n.T("clip.mode_set_auto")
 	}
 	if err := a.saveConfig(); err != nil {
-		a.statusText = "保存配置失败：" + err.Error()
+		a.statusText = i18n.Tf("status.save_cfg_failed", err.Error())
 	}
 	a.invalidate()
 }
@@ -54,9 +55,9 @@ func (a *desktopApp) setClipboardMaxImageMB(mb int) {
 	if a.clipSync != nil {
 		a.clipSync.UpdateConfig(a.ctx, a.clipCfg)
 	}
-	a.statusText = fmt.Sprintf("剪贴板图片大小上限已设为 %d MB", mb)
+	a.statusText = i18n.Tf("clip.max_mb_set", mb)
 	if err := a.saveConfig(); err != nil {
-		a.statusText = "保存配置失败：" + err.Error()
+		a.statusText = i18n.Tf("status.save_cfg_failed", err.Error())
 	}
 	a.invalidate()
 }
@@ -65,16 +66,20 @@ func (a *desktopApp) onClipboardEvent(ev clipboard.SyncEvent) {
 	if a.clipSync != nil {
 		a.clipHistory = a.clipSync.History()
 	}
-	kindLabel := "文字"
+	kindLabel := i18n.T("clip.kind_text")
 	if ev.Type == clipboard.TypeImage {
-		kindLabel = "图片"
+		kindLabel = i18n.T("clip.kind_image")
 	}
 	switch ev.Kind {
 	case "received":
-		a.statusText = fmt.Sprintf("已同步来自 %s 的%s (%s)", ev.Origin, kindLabel, fmtBytes(int64(ev.Size)))
+		if i18n.IsZH() {
+			a.statusText = i18n.Tf("clip.synced_from", ev.Origin, kindLabel, fmtBytes(int64(ev.Size)))
+		} else {
+			a.statusText = i18n.Tf("clip.synced_from", kindLabel, ev.Origin, fmtBytes(int64(ev.Size)))
+		}
 	case "pushed":
 		if len(ev.SentPeers) > 0 {
-			a.statusText = fmt.Sprintf("已推送%s (%s) 到 %d 台设备", kindLabel, fmtBytes(int64(ev.Size)), len(ev.SentPeers))
+			a.statusText = i18n.Tf("clip.pushed_to_n", kindLabel, fmtBytes(int64(ev.Size)), len(ev.SentPeers))
 		}
 	}
 	a.invalidate()
@@ -85,12 +90,12 @@ func (a *desktopApp) pushClipboardAsync() {
 		return
 	}
 	if a.clipSync == nil || !clipboard.Supported() {
-		a.statusText = "当前平台或 Tailscale 状态不支持剪贴板推送"
+		a.statusText = i18n.T("clip.push_unavail")
 		a.invalidate()
 		return
 	}
 	a.clipPushing = true
-	a.statusText = "正在推送剪贴板到在线设备…"
+	a.statusText = i18n.T("clip.pushing_status")
 	a.invalidate()
 
 	go func() {
@@ -102,21 +107,21 @@ func (a *desktopApp) pushClipboardAsync() {
 			}
 			switch {
 			case err == nil && len(res.SentPeers) > 0:
-				kind := "文字"
+				kind := i18n.T("clip.kind_text")
 				if res.Item.Type == clipboard.TypeImage {
-					kind = "图片"
+					kind = i18n.T("clip.kind_image")
 				}
-				a.statusText = fmt.Sprintf("已推送%s (%s) 到 %s", kind, fmtBytes(int64(len(res.Item.Data))), strings.Join(res.SentPeers, ", "))
+				a.statusText = i18n.Tf("clip.pushed_to_list", kind, fmtBytes(int64(len(res.Item.Data))), strings.Join(res.SentPeers, ", "))
 			case err == nil:
-				a.statusText = "未找到开启剪贴板同步的在线设备"
+				a.statusText = i18n.T("clip.no_peer_accept")
 			case errors.Is(err, clipboard.ErrSensitive):
-				a.statusText = "已跳过敏感内容（检测到密码管理器保护标记）"
+				a.statusText = i18n.T("clip.skipped_sens")
 			case errors.Is(err, clipboard.ErrTooLarge):
-				a.statusText = fmt.Sprintf("剪贴板图片超过 %d MB 上限，未推送", a.clipCfg.EffectiveMaxImageMB())
+				a.statusText = i18n.Tf("clip.too_large", a.clipCfg.EffectiveMaxImageMB())
 			case errors.Is(err, clipboard.ErrEmpty):
-				a.statusText = "当前剪贴板为空或不包含可同步的文字/图片"
+				a.statusText = i18n.T("clip.empty_now")
 			default:
-				a.statusText = "推送剪贴板失败：" + err.Error()
+				a.statusText = i18n.Tf("clip.push_failed", err.Error())
 			}
 			a.invalidate()
 		})
@@ -129,16 +134,16 @@ func (a *desktopApp) useClipboardHistory(id string) {
 	}
 	entry, err := a.clipSync.UseHistory(id)
 	if err != nil {
-		a.statusText = "写回剪贴板失败：" + err.Error()
+		a.statusText = i18n.Tf("clip.write_failed", err.Error())
 		a.invalidate()
 		return
 	}
 	a.clipHistory = a.clipSync.History()
-	kind := "文字"
+	kind := i18n.T("clip.kind_text")
 	if entry.Type == clipboard.TypeImage {
-		kind = "图片"
+		kind = i18n.T("clip.kind_image")
 	}
-	a.statusText = fmt.Sprintf("已将%s (%s) 写回本机剪贴板，可直接粘贴", kind, fmtBytes(int64(entry.Size)))
+	a.statusText = i18n.Tf("clip.written_local", kind, fmtBytes(int64(entry.Size)))
 	a.invalidate()
 }
 
@@ -147,7 +152,7 @@ func (a *desktopApp) pushClipboardHistoryAsync(id string) {
 		return
 	}
 	a.clipPushing = true
-	a.statusText = "正在推送选中的历史剪贴板…"
+	a.statusText = i18n.T("clip.pushing_hist")
 	a.invalidate()
 
 	go func() {
@@ -158,11 +163,11 @@ func (a *desktopApp) pushClipboardHistoryAsync(id string) {
 				a.clipHistory = a.clipSync.History()
 			}
 			if err != nil {
-				a.statusText = "推送失败：" + err.Error()
+				a.statusText = i18n.Tf("clip.push_hist_fail", err.Error())
 			} else if len(res.SentPeers) == 0 {
-				a.statusText = "已写回本机，但没有在线设备接收推送"
+				a.statusText = i18n.T("clip.push_hist_none")
 			} else {
-				a.statusText = fmt.Sprintf("已写回本机并推送到 %s", strings.Join(res.SentPeers, ", "))
+				a.statusText = i18n.Tf("clip.push_hist_ok", strings.Join(res.SentPeers, ", "))
 			}
 			a.invalidate()
 		})
@@ -183,7 +188,6 @@ func (a *desktopApp) thumbForClip(e clipboard.HistoryEntry) *ui.Bitmap {
 	if err != nil {
 		return nil
 	}
-	// Cap thumbnail cache size so memory stays bounded.
 	if len(a.clipThumbs) > 40 {
 		a.clipThumbs = map[string]*ui.Bitmap{}
 	}
@@ -195,7 +199,7 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
 		// Header: Title + Native Switch + Segmented Mode + Actions
 		ui.Row(c).FillWidth().MinWidth(0).Padding(12, 20).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, "剪贴板").FontSize(15).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("clip.title")).FontSize(15).Bold().TextColor(pal.text)
 
 			if clipboard.Supported() {
 				enabled := a.clipCfg.Enabled
@@ -205,31 +209,31 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 				if a.clipCfg.Enabled {
 					mode := a.clipCfg.EffectiveMode()
 					ui.Row(c).Padding(2).Radius(8).Background(pal.sidebarBg).Gap(2).Children(func() {
-						a.renderModeChip(c, "clip-mode-auto", "自动", mode == config.ClipboardModeAuto, pal, func() {
+						a.renderModeChip(c, "clip-mode-auto", i18n.T("clip.mode_auto"), mode == config.ClipboardModeAuto, pal, func() {
 							a.setClipboardMode(config.ClipboardModeAuto)
 						})
-						a.renderModeChip(c, "clip-mode-manual", "手动", mode == config.ClipboardModeManual, pal, func() {
+						a.renderModeChip(c, "clip-mode-manual", i18n.T("clip.mode_manual"), mode == config.ClipboardModeManual, pal, func() {
 							a.setClipboardMode(config.ClipboardModeManual)
 						})
 					})
 				}
 			} else {
-				ui.Text(c, "当前平台不支持").FontSize(11).TextColor(pal.warn)
+				ui.Text(c, i18n.T("clip.unsupported")).FontSize(11).TextColor(pal.warn)
 			}
 
 			ui.Spacer(c)
 
-			pushLbl := "推送当前"
+			pushLbl := i18n.T("clip.push_now")
 			if a.clipPushing {
-				pushLbl = "推送中…"
+				pushLbl = i18n.T("clip.pushing")
 			}
 			a.renderPillButton(c, "clip-hdr-push", iconSend, pushLbl, false, a.clipPushing || !clipboard.Supported(), pal, a.pushClipboardAsync)
-			a.renderGhostIconButton(c, "clip-hdr-clear", iconTrash, "清空历史", false, len(a.clipHistory) == 0, pal, func() {
+			a.renderGhostIconButton(c, "clip-hdr-clear", iconTrash, i18n.T("clip.clear"), false, len(a.clipHistory) == 0, pal, func() {
 				if a.clipSync != nil {
 					a.clipSync.ClearHistory()
 					a.clipHistory = nil
 					a.clipThumbs = map[string]*ui.Bitmap{}
-					a.statusText = "已清空剪贴板历史"
+					a.statusText = i18n.T("clip.cleared")
 				}
 			})
 		})
@@ -237,14 +241,14 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 
 		// Compact search & filter strip
 		ui.Row(c).FillWidth().Padding(8, 20).AlignItems(ui.Center).Gap(8).Background(pal.mainBg).Children(func() {
-			ui.TextInput(c.Key("clip-search-input"), &a.clipSearch).Grow(1).MinWidth(140).Placeholder("搜索历史…")
+			ui.TextInput(c.Key("clip-search-input"), &a.clipSearch).Grow(1).MinWidth(140).Placeholder(i18n.T("clip.search_ph"))
 			filters := []struct {
 				id    string
 				label string
 			}{
-				{"", "全部"},
-				{string(clipboard.TypeText), "文字"},
-				{string(clipboard.TypeImage), "图片"},
+				{"", i18n.T("common.all")},
+				{string(clipboard.TypeText), i18n.T("clip.filter_text")},
+				{string(clipboard.TypeImage), i18n.T("clip.filter_image")},
 			}
 			for _, f := range filters {
 				f := f
@@ -292,13 +296,13 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 					ui.Column(c).FillWidth().Padding(56, 24).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, iconClipboard).Width(28).Height(28).TextColor(pal.muted)
 						if !a.clipCfg.Enabled && len(a.clipHistory) == 0 {
-							ui.Text(c, "剪贴板同步已关闭").FontSize(14).Bold().TextColor(pal.text)
-							ui.Text(c, "打开顶部开关即可自动同步文字与图片").FontSize(12).TextColor(pal.muted)
+							ui.Text(c, i18n.T("clip.empty_off_title")).FontSize(14).Bold().TextColor(pal.text)
+							ui.Text(c, i18n.T("clip.empty_off_sub")).FontSize(12).TextColor(pal.muted)
 						} else if len(a.clipHistory) == 0 {
-							ui.Text(c, "暂无历史记录").FontSize(14).Bold().TextColor(pal.text)
-							ui.Text(c, "复制文字或图片后会自动出现在这里").FontSize(12).TextColor(pal.muted)
+							ui.Text(c, i18n.T("clip.empty_title")).FontSize(14).Bold().TextColor(pal.text)
+							ui.Text(c, i18n.T("clip.empty_sub")).FontSize(12).TextColor(pal.muted)
 						} else {
-							ui.Text(c, "没有匹配的记录").FontSize(13).TextColor(pal.muted)
+							ui.Text(c, i18n.T("clip.empty_match")).FontSize(13).TextColor(pal.muted)
 						}
 					})
 					return
@@ -317,7 +321,7 @@ func (a *desktopApp) renderClipboardPane(c *ui.Context, pal brandPalette) {
 		ui.Divider(c)
 		ui.Row(c).FillWidth().MinWidth(0).Padding(5, 20, 6, 20).Gap(12).AlignItems(ui.Center).Background(pal.sidebarBg).Children(func() {
 			ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
-			ui.Text(c, "点击任意行写回本机剪贴板").FontSize(11).TextColor(pal.muted).Shrink(0)
+			ui.Text(c, i18n.T("clip.footer_hint")).FontSize(11).TextColor(pal.muted).Shrink(0)
 		})
 	})
 }
@@ -348,7 +352,6 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboar
 		a.useClipboardHistory(e.ID)
 	}
 	row.Children(func() {
-		// Left visual anchor: pinned indicator or image thumbnail
 		if e.Type == clipboard.TypeImage {
 			if bmp := a.thumbForClip(e); bmp != nil {
 				ui.Image(c, bmp).Width(52).Height(40).Radius(6)
@@ -361,12 +364,11 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboar
 			ui.Icon(c, iconPin).Width(14).Height(14).TextColor(pal.primary)
 		}
 
-		// Middle: clean 2-line content + metadata
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			if e.Type == clipboard.TypeImage {
-				dim := "PNG 图片"
+				dim := i18n.T("clip.img_label")
 				if e.Width > 0 && e.Height > 0 {
-					dim = fmt.Sprintf("PNG 图片 · %d × %d", e.Width, e.Height)
+					dim = i18n.Tf("clip.img_dim", e.Width, e.Height)
 				}
 				ui.Text(c, dim).FontSize(13).Bold().TextColor(pal.text)
 			} else {
@@ -376,45 +378,44 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboar
 
 			originLbl := e.Origin
 			if e.Local || originLbl == "" {
-				originLbl = "本机"
+				originLbl = i18n.T("common.local")
 			}
 			meta := fmt.Sprintf("%s · %s · %s", originLbl, fmtBytes(int64(e.Size)), formatRelativeTime(e.Timestamp))
 			if e.Pinned {
-				meta = "已置顶 · " + meta
+				meta = i18n.T("clip.pinned_tag") + " · " + meta
 			}
 			ui.Text(c, meta).FontSize(11).TextColor(pal.muted)
 		})
 
-		// Right: compact latency tag (hover tooltip for breakdown) + frameless ghost actions
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if shortMs, fullTip := formatClipTimingCompact(e); shortMs != "" {
 				ui.Box(c.Key("clip-ms-"+e.ID)).Padding(2, 6).Radius(5).Background(pal.sidebarBg).Tooltip(fullTip).Children(func() {
 					ui.Text(c, shortMs).FontSize(10).FontFeatures("tnum").TextColor(pal.muted)
 				})
 			}
-			pinTip := "置顶（不被上限淘汰）"
+			pinTip := i18n.T("clip.pin_tip")
 			if e.Pinned {
-				pinTip = "取消置顶"
+				pinTip = i18n.T("clip.unpin_tip")
 			}
 			a.renderGhostIconButton(c, "clip-pin-"+e.ID, iconPin, pinTip, e.Pinned, false, pal, func() {
 				if a.clipSync != nil {
 					if pinned, ok := a.clipSync.TogglePinHistory(e.ID); ok {
 						a.clipHistory = a.clipSync.History()
 						if pinned {
-							a.statusText = "已置顶该条剪贴板记录"
+							a.statusText = i18n.T("clip.pinned_msg")
 						} else {
-							a.statusText = "已取消置顶"
+							a.statusText = i18n.T("clip.unpinned_msg")
 						}
 					}
 				}
 			})
-			a.renderGhostIconButton(c, "clip-use-"+e.ID, iconCopy, "复制到本机", false, false, pal, func() {
+			a.renderGhostIconButton(c, "clip-use-"+e.ID, iconCopy, i18n.T("clip.copy_local"), false, false, pal, func() {
 				a.useClipboardHistory(e.ID)
 			})
-			a.renderGhostIconButton(c, "clip-push-"+e.ID, iconSend, "推送到其他设备", false, a.clipPushing, pal, func() {
+			a.renderGhostIconButton(c, "clip-push-"+e.ID, iconSend, i18n.T("clip.push_peers"), false, a.clipPushing, pal, func() {
 				a.pushClipboardHistoryAsync(e.ID)
 			})
-			a.renderGhostIconButton(c, "clip-del-"+e.ID, iconTrash, "删除", false, false, pal, func() {
+			a.renderGhostIconButton(c, "clip-del-"+e.ID, iconTrash, i18n.T("common.delete"), false, false, pal, func() {
 				if a.clipSync != nil {
 					a.clipSync.DeleteHistory(e.ID)
 					a.clipHistory = a.clipSync.History()
@@ -455,38 +456,37 @@ func formatClipTiming(e clipboard.HistoryEntry) string {
 	}
 	var parts []string
 	if e.Local {
-		parts = append(parts, fmt.Sprintf("读取 %dms", t.ReadMs))
+		parts = append(parts, i18n.Tf("clip.t_read", t.ReadMs))
 		if t.PeersMs > 0 {
-			parts = append(parts, fmt.Sprintf("查设备 %dms", t.PeersMs))
+			parts = append(parts, i18n.Tf("clip.t_peers", t.PeersMs))
 		}
-		parts = append(parts, fmt.Sprintf("编码 %dms", t.EncodeMs))
+		parts = append(parts, i18n.Tf("clip.t_enc", t.EncodeMs))
 		if t.PushRTTMs > 0 {
-			parts = append(parts, fmt.Sprintf("推送RTT %dms", t.PushRTTMs))
+			parts = append(parts, i18n.Tf("clip.t_rtt", t.PushRTTMs))
 		}
-		return "耗时：" + strings.Join(parts, " · ")
+		return i18n.Tf("clip.timing_local", strings.Join(parts, " · "))
 	}
-	// Remote received entry: show full end-to-end breakdown.
-	parts = append(parts, fmt.Sprintf("对端读/转 %dms", t.ReadMs))
+	parts = append(parts, i18n.Tf("clip.t_peer_read", t.ReadMs))
 	if t.PeersMs > 0 {
-		parts = append(parts, fmt.Sprintf("查设备 %dms", t.PeersMs))
+		parts = append(parts, i18n.Tf("clip.t_peers", t.PeersMs))
 	}
-	parts = append(parts, fmt.Sprintf("编码 %dms", t.EncodeMs))
-	parts = append(parts, fmt.Sprintf("传输解码 %dms", t.RecvMs))
-	parts = append(parts, fmt.Sprintf("本机写入 %dms", t.WriteMs))
-	return fmt.Sprintf("总耗时 %dms（%s）", t.TotalMs(), strings.Join(parts, " · "))
+	parts = append(parts, i18n.Tf("clip.t_enc", t.EncodeMs))
+	parts = append(parts, i18n.Tf("clip.t_recv", t.RecvMs))
+	parts = append(parts, i18n.Tf("clip.t_write", t.WriteMs))
+	return i18n.Tf("clip.timing_remote", t.TotalMs(), strings.Join(parts, " · "))
 }
 
 func formatRelativeTime(t time.Time) string {
 	d := time.Since(t)
 	switch {
 	case d < 10*time.Second:
-		return "刚刚"
+		return i18n.T("time.just_now")
 	case d < time.Minute:
-		return fmt.Sprintf("%d 秒前", int(d.Seconds()))
+		return i18n.Tf("time.sec_ago", int(d.Seconds()))
 	case d < time.Hour:
-		return fmt.Sprintf("%d 分钟前", int(d.Minutes()))
+		return i18n.Tf("time.min_ago", int(d.Minutes()))
 	case d < 24*time.Hour:
-		return fmt.Sprintf("%d 小时前", int(d.Hours()))
+		return i18n.Tf("time.hour_ago", int(d.Hours()))
 	default:
 		return t.Local().Format("01-02 15:04")
 	}

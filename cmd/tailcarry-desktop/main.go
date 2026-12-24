@@ -21,6 +21,7 @@ import (
 	"tailcarry/internal/clipboard"
 	"tailcarry/internal/config"
 	"tailcarry/internal/events"
+	"tailcarry/internal/i18n"
 	"tailcarry/internal/peerapi"
 	"tailcarry/internal/sender"
 	"tailcarry/internal/tsclient"
@@ -42,7 +43,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.13.2"
+var version = "0.14.0"
 
 const (
 	paneClipboard = "clipboard"
@@ -160,6 +161,7 @@ type desktopApp struct {
 	isDark           bool
 	showTray         bool
 	showTrayCustom   *bool
+	langPref         string
 	customInbox      bool
 	quitting         bool
 	activePane       string
@@ -266,6 +268,7 @@ func main() {
 	}
 
 	savedCfg, _ := config.Load()
+	i18n.Set(savedCfg.Language)
 	chosenInbox := *inboxFlag
 	customInbox := false
 	if chosenInbox == "" {
@@ -310,6 +313,7 @@ func main() {
 		logoDarkBitmap:   logoDarkBmp,
 		showTray:        savedCfg.EffectiveShowTray(runtime.GOOS),
 		showTrayCustom:  savedCfg.ShowTray,
+		langPref:        i18n.NormalizePref(savedCfg.Language),
 		clipCfg:         savedCfg.Clipboard,
 		clipThumbs:      map[string]*ui.Bitmap{},
 		customInbox:     customInbox,
@@ -320,7 +324,7 @@ func main() {
 		exitAllowLAN:    true,
 		globe:           newGlobeState(),
 		pingResults:     map[string]pingState{},
-		statusText:      "正在连接本机 Tailscale…",
+		statusText:      i18n.T("status.connecting_ts"),
 	}
 
 	if items, err := evLog.Recent("", 300); err == nil {
@@ -330,7 +334,7 @@ func main() {
 	ts, err := tsclient.NewCLI()
 	if err != nil {
 		app.tsErr = err.Error()
-		app.statusText = "未找到 Tailscale：" + err.Error()
+		app.statusText = i18n.Tf("status.ts_not_found", err.Error())
 	} else {
 		app.ts = ts
 		app.clipSync = clipboard.NewSyncer(clipboard.Options{
@@ -439,6 +443,39 @@ func (a *desktopApp) onReady() {
 	}()
 }
 
+func (a *desktopApp) buildTrayMenu() *mygo.Menu {
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: i18n.T("tray.show"), Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
+		{Label: i18n.T("tray.clipboard"), Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.activePane = paneClipboard
+			a.showWindow()
+			a.invalidate()
+		}},
+		{Label: i18n.T("tray.push_clip"), Click: func(*mygo.MenuItem, *mygo.Window) { a.pushClipboardAsync() }},
+		mygo.Separator(),
+		{Label: i18n.T("tray.files"), Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.activePane = paneFiles
+			a.unreadFiles = 0
+			a.showWindow()
+			a.invalidate()
+		}},
+		{Label: i18n.T("tray.open_inbox"), Click: func(*mygo.MenuItem, *mygo.Window) { _ = mygo.Shell.OpenPath(a.inbox) }},
+		{Label: i18n.T("tray.tools"), Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.activePane = paneTools
+			a.showWindow()
+			a.invalidate()
+		}},
+		{Label: i18n.T("tray.settings"), Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.activePane = paneSettings
+			a.showWindow()
+			a.invalidate()
+		}},
+		{Label: i18n.T("tray.check_upd"), Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow(); a.checkUpdateAsync(false) }},
+		mygo.Separator(),
+		{Label: i18n.T("tray.quit"), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+	})
+}
+
 func (a *desktopApp) setupTray() {
 	if a.tray != nil {
 		return
@@ -446,7 +483,7 @@ func (a *desktopApp) setupTray() {
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		Icon:           trayIconLightPNG,
 		IconIsTemplate: false,
-		ToolTip:        "TailCarry — Tailscale 文件与消息互传",
+		ToolTip:        i18n.T("tray.tooltip"),
 	})
 	if err != nil {
 		log.Printf("tray unavailable: %v", err)
@@ -463,39 +500,8 @@ func (a *desktopApp) setupTray() {
 	applyTrayIcon()
 	tray.OnAppearanceChange(applyTrayIcon)
 
-	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "显示 TailCarry 窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
-		{Label: "剪贴板历史", Click: func(*mygo.MenuItem, *mygo.Window) {
-			a.activePane = paneClipboard
-			a.showWindow()
-			a.invalidate()
-		}},
-		{Label: "推送剪贴板到其他设备", Click: func(*mygo.MenuItem, *mygo.Window) { a.pushClipboardAsync() }},
-		mygo.Separator(),
-		{Label: "传文件", Click: func(*mygo.MenuItem, *mygo.Window) {
-			a.activePane = paneFiles
-			a.unreadFiles = 0
-			a.showWindow()
-			a.invalidate()
-		}},
-		{Label: "打开收件箱", Click: func(*mygo.MenuItem, *mygo.Window) { _ = mygo.Shell.OpenPath(a.inbox) }},
-		{Label: "设备与工具", Click: func(*mygo.MenuItem, *mygo.Window) {
-			a.activePane = paneTools
-			a.showWindow()
-			a.invalidate()
-		}},
-		{Label: "设置", Click: func(*mygo.MenuItem, *mygo.Window) {
-			a.activePane = paneSettings
-			a.showWindow()
-			a.invalidate()
-		}},
-		{Label: "检查更新", Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow(); a.checkUpdateAsync(false) }},
-		mygo.Separator(),
-		{Label: "退出 TailCarry", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-	})
-
 	if runtime.GOOS == "linux" {
-		tray.SetMenu(menu)
+		tray.SetMenu(a.buildTrayMenu())
 	} else {
 		tray.OnClick(func() {
 			if a.win.IsVisible() {
@@ -505,7 +511,7 @@ func (a *desktopApp) setupTray() {
 			}
 		})
 		tray.OnRightClick(func() {
-			tray.SetMenu(menu)
+			tray.SetMenu(a.buildTrayMenu())
 			defer tray.SetMenu(nil)
 			tray.PopUpMenu()
 		})
@@ -523,6 +529,7 @@ func (a *desktopApp) saveConfig() error {
 	cfg := config.Config{
 		SSHUsers:  a.sshUsers,
 		ShowTray:  a.showTrayCustom,
+		Language:  a.langPref,
 		Clipboard: a.clipCfg,
 	}
 	if a.customInbox {
@@ -531,19 +538,32 @@ func (a *desktopApp) saveConfig() error {
 	return config.Save(cfg)
 }
 
+func (a *desktopApp) setLanguage(pref string) {
+	a.langPref = i18n.NormalizePref(pref)
+	i18n.Set(a.langPref)
+	if a.tray != nil && runtime.GOOS == "linux" {
+		a.tray.SetMenu(a.buildTrayMenu())
+	}
+	a.statusText = i18n.T("cfg.lang_changed")
+	if err := a.saveConfig(); err != nil {
+		a.statusText = i18n.Tf("status.save_cfg_failed", err.Error())
+	}
+	a.invalidate()
+}
+
 func (a *desktopApp) setShowTray(on bool) {
 	a.showTray = on
 	v := on
 	a.showTrayCustom = &v
 	if on {
 		a.setupTray()
-		a.statusText = "已在状态栏显示 TailCarry 图标"
+		a.statusText = i18n.T("tray.shown")
 	} else {
 		a.destroyTray()
-		a.statusText = "已隐藏状态栏图标（点击程序坞图标可随时唤出窗口）"
+		a.statusText = i18n.T("tray.hidden")
 	}
 	if err := a.saveConfig(); err != nil {
-		a.statusText = "保存配置失败：" + err.Error()
+		a.statusText = i18n.Tf("status.save_cfg_failed", err.Error())
 	}
 	a.invalidate()
 }
@@ -596,8 +616,8 @@ func (a *desktopApp) onEvent(ev events.Event) {
 		if a.activePane != paneFiles || !a.win.IsVisible() {
 			a.unreadFiles++
 		}
-		summary := fmt.Sprintf("收到文件：%s (%s)", ev.SavedAs, fmtBytes(ev.Size))
-		a.statusText = fmt.Sprintf("来自 %s：%s", ev.Peer, singleLineSummary(summary, 60))
+		summary := i18n.Tf("files.recv_notify", ev.SavedAs, fmtBytes(ev.Size))
+		a.statusText = i18n.Tf("files.from_peer", ev.Peer, singleLineSummary(summary, 60))
 		n := mygo.NewNotification(mygo.NotificationOptions{
 			Title: "TailCarry · " + ev.Peer,
 			Body:  summary,
@@ -646,7 +666,7 @@ func (a *desktopApp) refreshPeersAsync() {
 			mygo.RunOnMain(func() {
 				a.refreshing = false
 				a.tsErr = err.Error()
-				a.statusText = "Tailscale 未就绪：" + err.Error()
+				a.statusText = i18n.Tf("status.ts_not_ready", err.Error())
 				a.invalidate()
 			})
 			return
@@ -656,7 +676,7 @@ func (a *desktopApp) refreshPeersAsync() {
 			mygo.RunOnMain(func() {
 				a.refreshing = false
 				a.tsErr = err.Error()
-				a.statusText = "获取设备失败：" + err.Error()
+				a.statusText = i18n.Tf("status.peers_failed", err.Error())
 				a.invalidate()
 			})
 			return
@@ -697,8 +717,8 @@ func (a *desktopApp) refreshPeersAsync() {
 			if a.selected == "" && len(items) > 0 {
 				a.selected = items[0].Name
 			}
-			if strings.HasPrefix(a.statusText, "正在连接") || strings.HasPrefix(a.statusText, "Tailscale 未就绪") {
-				a.statusText = "已就绪 · 监听端口 " + fmt.Sprint(a.port)
+			if a.statusText == "" || a.statusText == i18n.T("status.connecting_ts") || strings.HasPrefix(a.statusText, "Tailscale ") || strings.HasPrefix(a.statusText, "正在连接") {
+				a.statusText = i18n.Tf("status.ready_port", a.port)
 			}
 			a.invalidate()
 		})
@@ -721,7 +741,7 @@ func (a *desktopApp) checkUpdateAsync(silent bool) {
 	mygo.RunOnMain(func() {
 		a.checkingUpdate = true
 		if !silent {
-			a.statusText = "正在检查更新…"
+			a.statusText = i18n.T("upd.checking")
 		}
 		a.invalidate()
 	})
@@ -731,13 +751,13 @@ func (a *desktopApp) checkUpdateAsync(silent bool) {
 			a.checkingUpdate = false
 			if err != nil {
 				if !silent {
-					a.statusText = "检查更新失败：" + err.Error()
+					a.statusText = i18n.Tf("upd.check_fail", err.Error())
 				}
 			} else if rel != nil {
 				a.availableUpdate = rel
-				a.statusText = fmt.Sprintf("发现新版本 %s，点击左上角按钮即可一键升级", rel.TagName)
+				a.statusText = i18n.Tf("upd.found", rel.TagName)
 			} else if !silent {
-				a.statusText = fmt.Sprintf("当前已是最新版本 (v%s)", version)
+				a.statusText = i18n.Tf("upd.latest", version)
 			}
 			a.invalidate()
 		})
@@ -751,7 +771,7 @@ func (a *desktopApp) applyUpdateAsync() {
 	}
 	a.updating = true
 	a.updateProgress = 0
-	a.statusText = fmt.Sprintf("正在下载 %s…", rel.TagName)
+	a.statusText = i18n.Tf("upd.downloading", rel.TagName)
 	a.invalidate()
 
 	go func() {
@@ -762,18 +782,18 @@ func (a *desktopApp) applyUpdateAsync() {
 			}
 			mygo.RunOnMain(func() {
 				a.updateProgress = pct
-				a.statusText = fmt.Sprintf("正在下载 %s… %.0f%% (%s / %s)", rel.TagName, pct*100, fmtBytes(done), fmtBytes(total))
+				a.statusText = i18n.Tf("upd.downloading_pct", rel.TagName, pct*100, fmtBytes(done), fmtBytes(total))
 				a.invalidate()
 			})
 		})
 		mygo.RunOnMain(func() {
 			if err != nil {
 				a.updating = false
-				a.statusText = "更新失败：" + err.Error()
+				a.statusText = i18n.Tf("upd.failed", err.Error())
 				a.invalidate()
 				return
 			}
-			a.statusText = "更新完成，正在重启…"
+			a.statusText = i18n.T("upd.restarting")
 			a.invalidate()
 			mygo.App.Quit()
 		})
@@ -789,7 +809,7 @@ func (a *desktopApp) pingOneAsync(p peerItem) {
 		return
 	}
 	a.pingResults[p.Name] = pingState{Loading: true}
-	a.statusText = fmt.Sprintf("正在测速 %s (%s)…", p.Name, ip)
+	a.statusText = i18n.Tf("peer.pinging_one", p.Name, ip)
 	a.invalidate()
 
 	go func(name string, targetIP tsclient.Peer) {
@@ -798,7 +818,7 @@ func (a *desktopApp) pingOneAsync(p peerItem) {
 		mygo.RunOnMain(func() {
 			if err != nil {
 				a.pingResults[name] = pingState{Done: true, Err: err.Error()}
-				a.statusText = fmt.Sprintf("测速 %s 失败：%v", name, err)
+				a.statusText = i18n.Tf("peer.ping_failed", name, err)
 			} else {
 				a.pingResults[name] = pingState{
 					Done:     true,
@@ -807,7 +827,7 @@ func (a *desktopApp) pingOneAsync(p peerItem) {
 					Relay:    res.Relay,
 					Endpoint: res.Endpoint,
 				}
-				a.statusText = fmt.Sprintf("%s 测速完成：%s", name, formatPingLong(a.pingResults[name]))
+				a.statusText = i18n.Tf("peer.ping_done", name, formatPingLong(a.pingResults[name]))
 			}
 			a.invalidate()
 		})
@@ -826,12 +846,12 @@ func (a *desktopApp) pingAllOnlineAsync() {
 		}
 	}
 	if len(targets) == 0 {
-		a.statusText = "没有可测速的在线设备"
+		a.statusText = i18n.T("peer.no_online_ping")
 		a.invalidate()
 		return
 	}
 	a.pingingAll = true
-	a.statusText = fmt.Sprintf("正在并发测速 %d 台在线设备…", len(targets))
+	a.statusText = i18n.Tf("peer.pinging_all", len(targets))
 	a.invalidate()
 
 	go func() {
@@ -865,7 +885,7 @@ func (a *desktopApp) pingAllOnlineAsync() {
 		wg.Wait()
 		mygo.RunOnMain(func() {
 			a.pingingAll = false
-			a.statusText = fmt.Sprintf("已完成 %d 台在线设备测速", len(targets))
+			a.statusText = i18n.Tf("peer.ping_all_done", len(targets))
 			a.invalidate()
 		})
 	}()
@@ -925,14 +945,14 @@ func (a *desktopApp) view(c *ui.Context) {
 							}
 							updBtn.Children(func() {
 								ui.Icon(c, iconDownload).Width(10).Height(10).TextColor(ui.Hex("#ffffff"))
-								lbl := "升级"
+								lbl := i18n.T("sidebar.upgrade")
 								if a.updating {
 									lbl = fmt.Sprintf("%.0f%%", a.updateProgress*100)
 								}
 								ui.Text(c, lbl).FontSize(10).Bold().TextColor(ui.Hex("#ffffff"))
 							})
 						} else {
-							verBtn := ui.Box(c.Key("ver-btn")).Padding(2, 6).Radius(6).Tooltip("点击检查更新")
+							verBtn := ui.Box(c.Key("ver-btn")).Padding(2, 6).Radius(6).Tooltip(i18n.T("sidebar.check_update"))
 							if verBtn.Hovered() && !a.checkingUpdate {
 								verBtn.Background(pal.soft)
 							}
@@ -942,15 +962,15 @@ func (a *desktopApp) view(c *ui.Context) {
 							verBtn.Children(func() {
 								lbl := "v" + version
 								if a.checkingUpdate {
-									lbl = "检查中…"
+									lbl = i18n.T("sidebar.checking")
 								}
 								ui.Text(c, lbl).FontSize(10).TextColor(pal.muted)
 							})
 						}
 					})
-					selfLine := "正在连接 Tailscale…"
+					selfLine := i18n.T("sidebar.connecting")
 					if a.tsErr != "" {
-						selfLine = "Tailscale 未就绪"
+						selfLine = i18n.T("sidebar.ts_not_ready")
 					} else if a.self.Name != "" {
 						ip, _ := a.self.PrimaryIP()
 						selfLine = fmt.Sprintf("%s · %s", a.self.Name, ip)
@@ -964,17 +984,17 @@ func (a *desktopApp) view(c *ui.Context) {
 
 			// 4 Primary Navigation Items
 			ui.Column(c).FillWidth().Padding(10, 10).Gap(4).Children(func() {
-				a.renderNavItem(c, "nav-clipboard", iconClipboard, "剪贴板", a.activePane == paneClipboard, a.clipCfg.Enabled, 0, pal, func() {
+				a.renderNavItem(c, "nav-clipboard", iconClipboard, i18n.T("nav.clipboard"), a.activePane == paneClipboard, a.clipCfg.Enabled, 0, pal, func() {
 					a.activePane = paneClipboard
 					if a.clipSync != nil {
 						a.clipHistory = a.clipSync.History()
 					}
 				})
-				a.renderNavItem(c, "nav-files", iconFolder, "传文件", a.activePane == paneFiles, false, a.unreadFiles, pal, func() {
+				a.renderNavItem(c, "nav-files", iconFolder, i18n.T("nav.files"), a.activePane == paneFiles, false, a.unreadFiles, pal, func() {
 					a.activePane = paneFiles
 					a.unreadFiles = 0
 				})
-				a.renderNavItem(c, "nav-tools", iconWrench, "设备与工具", a.activePane == paneTools, false, 0, pal, func() {
+				a.renderNavItem(c, "nav-tools", iconWrench, i18n.T("nav.tools"), a.activePane == paneTools, false, 0, pal, func() {
 					a.activePane = paneTools
 					if a.toolsTab == 1 && a.netcheckReport == nil && !a.netcheckRunning {
 						a.runNetcheckAsync()
@@ -990,7 +1010,7 @@ func (a *desktopApp) view(c *ui.Context) {
 				if a.availableUpdate != nil {
 					updCount = 1
 				}
-				a.renderNavItem(c, "nav-settings", iconSettings, "设置", a.activePane == paneSettings, false, updCount, pal, func() {
+				a.renderNavItem(c, "nav-settings", iconSettings, i18n.T("nav.settings"), a.activePane == paneSettings, false, updCount, pal, func() {
 					a.activePane = paneSettings
 				})
 			})
@@ -1011,8 +1031,8 @@ func (a *desktopApp) view(c *ui.Context) {
 			}
 			ui.Column(c).FillWidth().Padding(10, 12).Gap(4).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Textf(c, "在线设备 (%d)", len(readyPeers)).FontSize(11).Bold().TextColor(pal.muted).Grow(1)
-					a.renderGhostIconButton(c, "side-refresh", iconRefresh, "刷新设备", false, a.refreshing, pal, a.refreshPeersAsync)
+					ui.Text(c, i18n.Tf("sidebar.online_peers", len(readyPeers))).FontSize(11).Bold().TextColor(pal.muted).Grow(1)
+					a.renderGhostIconButton(c, "side-refresh", iconRefresh, i18n.T("sidebar.refresh_peers"), false, a.refreshing, pal, a.refreshPeersAsync)
 				})
 				if len(readyPeers) > 0 {
 					shown := readyPeers
@@ -1043,9 +1063,9 @@ func (a *desktopApp) view(c *ui.Context) {
 						})
 					}
 				} else if onlineCount > 0 {
-					ui.Textf(c, "%d 台在线 · 未运行 TailCarry", onlineCount).FontSize(11).TextColor(pal.warn)
+					ui.Text(c, i18n.Tf("sidebar.online_no_app", onlineCount)).FontSize(11).TextColor(pal.warn)
 				} else {
-					ui.Text(c, "暂无其他在线设备").FontSize(11).TextColor(pal.muted)
+					ui.Text(c, i18n.T("sidebar.no_peers")).FontSize(11).TextColor(pal.muted)
 				}
 			})
 		})
@@ -1120,12 +1140,12 @@ func peerDotColor(p peerItem, pal brandPalette) ui.Color {
 
 func peerBadge(p peerItem, pal brandPalette) (string, ui.Color) {
 	if p.Ready {
-		return "TailCarry 就绪", pal.ok
+		return i18n.T("peer.ready"), pal.ok
 	}
 	if p.Online {
-		return "在线 · 未运行 TailCarry", pal.warn
+		return i18n.T("peer.online_no_app"), pal.warn
 	}
-	return "离线", pal.offline
+	return i18n.T("peer.offline"), pal.offline
 }
 
 func fmtBytes(n int64) string {
@@ -1146,11 +1166,11 @@ func peerSpeedTag(p peerItem, ps pingState, pal brandPalette) (string, ui.Color)
 		return p.OS, pal.offline
 	}
 	if ps.Loading {
-		return "测速中…", pal.muted
+		return i18n.T("peer.pinging"), pal.muted
 	}
 	if ps.Done {
 		if ps.Err != "" {
-			return "超时", pal.coral
+			return i18n.T("peer.timeout"), pal.coral
 		}
 		ms := formatLatency(ps.Latency)
 		if ps.Direct {
@@ -1172,22 +1192,22 @@ func peerSpeedTag(p peerItem, ps pingState, pal brandPalette) (string, ui.Color)
 
 func formatPingLong(ps pingState) string {
 	if ps.Loading {
-		return "测速中…"
+		return i18n.T("peer.pinging")
 	}
 	if ps.Err != "" {
-		return "测速超时"
+		return i18n.T("peer.ping_timeout")
 	}
 	ms := formatLatency(ps.Latency)
 	if ps.Direct {
 		if ps.Endpoint != "" {
-			return fmt.Sprintf("P2P 直连 (%s) · %s", ps.Endpoint, ms)
+			return fmt.Sprintf("%s (%s) · %s", i18n.T("peer.p2p"), ps.Endpoint, ms)
 		}
-		return fmt.Sprintf("P2P 直连 · %s", ms)
+		return fmt.Sprintf("%s · %s", i18n.T("peer.p2p"), ms)
 	}
 	if ps.Relay != "" {
-		return fmt.Sprintf("DERP 中继 (%s) · %s", ps.Relay, ms)
+		return fmt.Sprintf("%s (%s) · %s", i18n.T("peer.derp"), ps.Relay, ms)
 	}
-	return fmt.Sprintf("DERP 中继 · %s", ms)
+	return fmt.Sprintf("%s · %s", i18n.T("peer.derp"), ms)
 }
 
 func formatLatency(d time.Duration) string {
@@ -1218,7 +1238,7 @@ func (a *desktopApp) attachSelectCopyMenu(txt ui.Element, fullText string, onOpe
 		if wasEmpty {
 			txt.SetTextSelection(0, len(fullText))
 		}
-		if m.Item("复制").Shortcut(ui.Cmd, ui.KeyC).Chosen() {
+		if m.Item(i18n.T("common.copy")).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
 			toCopy := fullText
 			if !wasEmpty {
 				if parts := txt.SelectedTexts(); len(parts) > 0 {
@@ -1232,10 +1252,10 @@ func (a *desktopApp) attachSelectCopyMenu(txt ui.Element, fullText string, onOpe
 				}
 			}
 			mygo.Clipboard.WriteText(toCopy)
-			a.statusText = "已复制到剪贴板"
+			a.statusText = i18n.T("common.copied")
 		}
 		m.Separator()
-		if m.Item("全选").Shortcut(ui.Cmd, ui.KeyA).Chosen() {
+		if m.Item(i18n.T("common.select_all")).Shortcut(ui.Cmd, ui.KeyA).Chosen() {
 			txt.SetTextSelection(0, len(fullText))
 		}
 	})

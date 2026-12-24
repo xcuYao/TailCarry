@@ -11,6 +11,7 @@ import (
 	"tailcarry/internal/clipboard"
 	"tailcarry/internal/config"
 	"tailcarry/internal/events"
+	"tailcarry/internal/i18n"
 	"tailcarry/internal/peerapi"
 )
 
@@ -24,7 +25,7 @@ func (a *desktopApp) pickInboxDirectory() {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:            a.win,
-			Title:             "选择默认收件箱目录",
+			Title:             i18n.T("cfg.pick_inbox_title"),
 			DefaultPath:       a.inbox,
 			Directory:         true,
 			CreateDirectories: true,
@@ -45,19 +46,19 @@ func (a *desktopApp) resetInboxDirectory() {
 func (a *desktopApp) applyNewInbox(dir string, saveCustom bool) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		a.statusText = "无效的目录路径：" + err.Error()
+		a.statusText = i18n.Tf("cfg.inbox_invalid", err.Error())
 		a.invalidate()
 		return
 	}
 	st, err := peerapi.NewStore(abs, a.maxSize)
 	if err != nil {
-		a.statusText = "初始化新收件箱失败：" + err.Error()
+		a.statusText = i18n.Tf("cfg.inbox_init_fail", err.Error())
 		a.invalidate()
 		return
 	}
 	evLog, err := events.Open(abs)
 	if err != nil {
-		a.statusText = "初始化事件日志失败：" + err.Error()
+		a.statusText = i18n.Tf("cfg.ev_init_fail", err.Error())
 		a.invalidate()
 		return
 	}
@@ -65,7 +66,7 @@ func (a *desktopApp) applyNewInbox(dir string, saveCustom bool) {
 	a.customInbox = saveCustom
 	a.inbox = abs
 	if err := a.saveConfig(); err != nil {
-		a.statusText = "保存配置失败：" + err.Error()
+		a.statusText = i18n.Tf("status.save_cfg_failed", err.Error())
 		a.invalidate()
 		return
 	}
@@ -85,7 +86,7 @@ func (a *desktopApp) applyNewInbox(dir string, saveCustom bool) {
 		a.history = nil
 	}
 	a.startEventWatcher()
-	a.statusText = "收件箱路径已更新为：" + abs
+	a.statusText = i18n.Tf("cfg.inbox_updated", abs)
 	a.invalidate()
 }
 
@@ -93,18 +94,37 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, "设置").FontSize(16).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("cfg.title")).FontSize(16).Bold().TextColor(pal.text)
 		})
 		ui.Divider(c)
 
 		// Settings body
 		ui.Scroll(c.Key("settings-scroll")).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(20, 24).Gap(16).Children(func() {
+				// Card 0: Language selector
+				ui.Row(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(14).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, i18n.T("cfg.language")).FontSize(14).Bold().TextColor(pal.text)
+						ui.Text(c, i18n.T("cfg.language_desc")).FontSize(12).TextColor(pal.muted)
+					})
+					ui.Row(c).Padding(2).Radius(8).Background(pal.sidebarBg).Gap(2).Children(func() {
+						a.renderModeChip(c, "cfg-lang-auto", i18n.T("cfg.lang_auto"), a.langPref == i18n.LangAuto, pal, func() {
+							a.setLanguage(i18n.LangAuto)
+						})
+						a.renderModeChip(c, "cfg-lang-zh", i18n.T("cfg.lang_zh"), a.langPref == i18n.LangZH, pal, func() {
+							a.setLanguage(i18n.LangZH)
+						})
+						a.renderModeChip(c, "cfg-lang-en", i18n.T("cfg.lang_en"), a.langPref == i18n.LangEN, pal, func() {
+							a.setLanguage(i18n.LangEN)
+						})
+					})
+				})
+
 				// Card 1: Inbox path
 				ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
 					ui.Column(c).Gap(2).Children(func() {
-						ui.Text(c, "收件箱路径").FontSize(14).Bold().TextColor(pal.text)
-						ui.Text(c, "接收的文件将保存到此目录").FontSize(12).TextColor(pal.muted)
+						ui.Text(c, i18n.T("cfg.inbox")).FontSize(14).Bold().TextColor(pal.text)
+						ui.Text(c, i18n.T("cfg.inbox_desc")).FontSize(12).TextColor(pal.muted)
 					})
 
 					ui.Box(c).FillWidth().Padding(10, 12).Radius(8).Border(1, pal.border).Background(pal.mainBg).Children(func() {
@@ -112,11 +132,11 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 					})
 
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						a.renderPillButton(c, "cfg-pick-inbox", iconFolder, "更改目录", true, false, pal, a.pickInboxDirectory)
-						a.renderPillButton(c, "cfg-open-inbox", iconExternalLink, "打开目录", false, false, pal, func() {
+						a.renderPillButton(c, "cfg-pick-inbox", iconFolder, i18n.T("cfg.pick_inbox"), true, false, pal, a.pickInboxDirectory)
+						a.renderPillButton(c, "cfg-open-inbox", iconExternalLink, i18n.T("cfg.open_inbox"), false, false, pal, func() {
 							_ = mygo.Shell.OpenPath(a.inbox)
 						})
-						a.renderPillButton(c, "cfg-reset-inbox", iconRefresh, "恢复默认", false, a.inbox == defaultInbox(), pal, a.resetInboxDirectory)
+						a.renderPillButton(c, "cfg-reset-inbox", iconRefresh, i18n.T("cfg.reset_inbox"), false, a.inbox == defaultInbox(), pal, a.resetInboxDirectory)
 					})
 				})
 
@@ -124,8 +144,8 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 				if runtime.GOOS == "darwin" {
 					ui.Row(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(14).Children(func() {
 						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-							ui.Text(c, "在顶部状态栏显示图标").FontSize(14).Bold().TextColor(pal.text)
-							ui.Text(c, "快速推送剪贴板、打开收件箱或切换窗口").FontSize(12).TextColor(pal.muted)
+							ui.Text(c, i18n.T("cfg.tray_title")).FontSize(14).Bold().TextColor(pal.text)
+							ui.Text(c, i18n.T("cfg.tray_desc")).FontSize(12).TextColor(pal.muted)
 						})
 						show := a.showTray
 						if ui.Switch(c.Key("cfg-show-tray"), &show).Changed() {
@@ -145,9 +165,9 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 						}
 						ui.Column(c).Grow(1).Gap(3).Children(func() {
 							ui.Textf(c, "TailCarry  v%s", version).FontSize(15).Bold().TextColor(pal.text)
-							verDesc := "基于本机 Tailscale 的跨设备剪贴板同步、文件快传与网络工具箱"
+							verDesc := i18n.T("cfg.app_desc")
 							if a.availableUpdate != nil {
-								verDesc = fmt.Sprintf("发现新版本 %s，可一键下载并自动替换重启", a.availableUpdate.TagName)
+								verDesc = i18n.Tf("cfg.new_ver_desc", a.availableUpdate.TagName)
 							}
 							ui.Text(c, verDesc).FontSize(12).TextColor(pal.muted).Wrap()
 						})
@@ -155,15 +175,15 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 
 					if a.updating {
 						ui.Column(c).FillWidth().Gap(4).Children(func() {
-							ui.Textf(c, "正在下载更新… %.0f%%", a.updateProgress*100).FontSize(12).TextColor(pal.primary)
+							ui.Textf(c, i18n.T("cfg.downloading"), a.updateProgress*100).FontSize(12).TextColor(pal.primary)
 							ui.Progress(c.Key("cfg-upd-prog"), a.updateProgress).FillWidth()
 						})
 					}
 
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						checkLbl := "检查更新"
+						checkLbl := i18n.T("cfg.check_upd")
 						if a.checkingUpdate {
-							checkLbl = "检查中…"
+							checkLbl = i18n.T("sidebar.checking")
 						}
 						a.renderPillButton(c, "cfg-check-upd", iconRefresh, checkLbl, false, a.checkingUpdate || a.updating, pal, func() {
 							a.checkUpdateAsync(false)
@@ -179,9 +199,9 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 							}
 							updBtn.Children(func() {
 								ui.Icon(c, iconDownload).Width(14).Height(14).TextColor(ui.Hex("#ffffff"))
-								lbl := "立即升级到 " + a.availableUpdate.TagName
+								lbl := i18n.Tf("cfg.upgrade_to", a.availableUpdate.TagName)
 								if a.updating {
-									lbl = fmt.Sprintf("升级中 %.0f%%", a.updateProgress*100)
+									lbl = i18n.Tf("cfg.upgrading", a.updateProgress*100)
 								}
 								ui.Text(c, lbl).FontSize(12).Bold().TextColor(ui.Hex("#ffffff"))
 							})
@@ -191,12 +211,12 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 
 				// Card 3: GitHub & Links
 				ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(10).Children(func() {
-					ui.Text(c, "开源与链接").FontSize(14).Bold().TextColor(pal.text)
-					a.renderLinkRow(c, "link-repo", "GitHub 仓库主页", githubRepoURL, pal)
+					ui.Text(c, i18n.T("cfg.links_title")).FontSize(14).Bold().TextColor(pal.text)
+					a.renderLinkRow(c, "link-repo", i18n.T("cfg.link_repo"), githubRepoURL, pal)
 					ui.Divider(c)
-					a.renderLinkRow(c, "link-releases", "版本发布记录 (Releases)", githubReleasesURL, pal)
+					a.renderLinkRow(c, "link-releases", i18n.T("cfg.link_releases"), githubReleasesURL, pal)
 					ui.Divider(c)
-					a.renderLinkRow(c, "link-issues", "问题反馈与建议 (Issues)", githubIssuesURL, pal)
+					a.renderLinkRow(c, "link-issues", i18n.T("cfg.link_issues"), githubIssuesURL, pal)
 				})
 			})
 		})
@@ -214,11 +234,11 @@ func (a *desktopApp) renderClipboardSettingsCard(c *ui.Context, pal brandPalette
 	ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, "剪贴板同步").FontSize(14).Bold().TextColor(pal.text)
+				ui.Text(c, i18n.T("cfg.clip_title")).FontSize(14).Bold().TextColor(pal.text)
 				if !supported {
-					ui.Text(c, "当前操作系统暂不支持（支持 macOS 与 Windows）").FontSize(12).TextColor(pal.warn)
+					ui.Text(c, i18n.T("cfg.clip_unsup")).FontSize(12).TextColor(pal.warn)
 				} else {
-					ui.Text(c, "自动同步文字与 PNG 图片，跳过密码管理器敏感内容").FontSize(12).TextColor(pal.muted)
+					ui.Text(c, i18n.T("cfg.clip_desc")).FontSize(12).TextColor(pal.muted)
 				}
 			})
 			if supported {
@@ -232,23 +252,23 @@ func (a *desktopApp) renderClipboardSettingsCard(c *ui.Context, pal brandPalette
 		if supported && a.clipCfg.Enabled {
 			mode := a.clipCfg.EffectiveMode()
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, "同步模式").FontSize(12).Bold().TextColor(pal.text)
+				ui.Text(c, i18n.T("cfg.clip_mode")).FontSize(12).Bold().TextColor(pal.text)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					a.renderPillButton(c, "cfg-clip-auto", iconRefresh, "自动同步（复制即推送）", mode == config.ClipboardModeAuto, false, pal, func() {
+					a.renderPillButton(c, "cfg-clip-auto", iconRefresh, i18n.T("cfg.clip_auto"), mode == config.ClipboardModeAuto, false, pal, func() {
 						a.setClipboardMode(config.ClipboardModeAuto)
 					})
-					a.renderPillButton(c, "cfg-clip-manual", iconSend, "手动推送", mode == config.ClipboardModeManual, false, pal, func() {
+					a.renderPillButton(c, "cfg-clip-manual", iconSend, i18n.T("cfg.clip_manual"), mode == config.ClipboardModeManual, false, pal, func() {
 						a.setClipboardMode(config.ClipboardModeManual)
 					})
 				})
 				if mode == config.ClipboardModeManual {
-					ui.Text(c, "手动模式：本机复制仅记入历史不会自动外推，点击托盘菜单、下方按钮或执行 tailcarry clip push 时才推送；仍可接收其他设备推来的内容。").FontSize(11).TextColor(pal.muted).Wrap()
+					ui.Text(c, i18n.T("cfg.clip_manual_hint")).FontSize(11).TextColor(pal.muted).Wrap()
 				}
 			})
 
 			curMB := a.clipCfg.EffectiveMaxImageMB()
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, "图片上限").FontSize(12).Bold().TextColor(pal.text)
+				ui.Text(c, i18n.T("cfg.clip_limit")).FontSize(12).Bold().TextColor(pal.text)
 				for _, mb := range []int{10, 20, 50} {
 					mb := mb
 					a.renderPillButton(c, fmt.Sprintf("cfg-clip-mb-%d", mb), iconImage, fmt.Sprintf("%d MB", mb), curMB == mb, false, pal, func() {
@@ -258,15 +278,15 @@ func (a *desktopApp) renderClipboardSettingsCard(c *ui.Context, pal brandPalette
 			})
 
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				a.renderPillButton(c, "cfg-clip-open-hist", iconClipboard, "查看剪贴板历史", false, false, pal, func() {
+				a.renderPillButton(c, "cfg-clip-open-hist", iconClipboard, i18n.T("cfg.clip_open_hist"), false, false, pal, func() {
 					a.activePane = paneClipboard
 					if a.clipSync != nil {
 						a.clipHistory = a.clipSync.History()
 					}
 				})
-				pushLbl := "立即推送当前剪贴板"
+				pushLbl := i18n.T("cfg.clip_push_now")
 				if a.clipPushing {
-					pushLbl = "推送中…"
+					pushLbl = i18n.T("clip.pushing")
 				}
 				a.renderPillButton(c, "cfg-clip-push-now", iconSend, pushLbl, true, a.clipPushing, pal, a.pushClipboardAsync)
 			})

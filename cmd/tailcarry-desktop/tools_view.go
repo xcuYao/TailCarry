@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"tailcarry/internal/fileshare"
+	"tailcarry/internal/i18n"
 	"tailcarry/internal/tsclient"
 )
 
@@ -22,7 +23,7 @@ func (a *desktopApp) runNetcheckAsync() {
 	}
 	a.netcheckRunning = true
 	a.netcheckErr = ""
-	a.statusText = "正在进行 Tailscale 网络体检（Netcheck）…"
+	a.statusText = i18n.T("nc.running")
 	a.invalidate()
 
 	go func() {
@@ -31,10 +32,10 @@ func (a *desktopApp) runNetcheckAsync() {
 			a.netcheckRunning = false
 			if err != nil {
 				a.netcheckErr = err.Error()
-				a.statusText = "网络体检失败：" + err.Error()
+				a.statusText = i18n.Tf("nc.failed", err.Error())
 			} else {
 				a.netcheckReport = &rep
-				a.statusText = fmt.Sprintf("网络体检完成 · 首选 DERP: %s", rep.NearestDERP)
+				a.statusText = i18n.Tf("nc.done", rep.NearestDERP)
 				a.resolveGlobeAsync(rep)
 			}
 			a.invalidate()
@@ -53,7 +54,7 @@ func (a *desktopApp) refreshServeAsync() {
 		mygo.RunOnMain(func() {
 			a.serveBusy = false
 			if err != nil {
-				a.statusText = "获取共享状态失败：" + err.Error()
+				a.statusText = i18n.Tf("serve.status_fail", err.Error())
 			} else {
 				a.serveEntries = entries
 			}
@@ -68,7 +69,7 @@ func (a *desktopApp) startServeAsync() {
 	}
 	target := strings.TrimSpace(a.serveTarget)
 	if target == "" {
-		a.serveErr = "请输入本地端口号（如 3000）或选择文件夹"
+		a.serveErr = i18n.T("serve.empty_target")
 		a.statusText = a.serveErr
 		a.invalidate()
 		return
@@ -80,7 +81,7 @@ func (a *desktopApp) startServeAsync() {
 	if p := strings.TrimSpace(a.servePort); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 {
-			a.serveErr = "对外端口无效（请输入 1-65535）"
+			a.serveErr = i18n.T("serve.invalid_port")
 			a.statusText = a.serveErr
 			a.invalidate()
 			return
@@ -91,7 +92,7 @@ func (a *desktopApp) startServeAsync() {
 	a.serveBusy = true
 	a.serveErr = ""
 	useHTTPS := a.serveUseHTTPS
-	a.statusText = fmt.Sprintf("正在开启 Tailscale Serve (%s)…", target)
+	a.statusText = i18n.Tf("serve.starting", target)
 	a.invalidate()
 
 	go func() {
@@ -106,7 +107,7 @@ func (a *desktopApp) startServeAsync() {
 			if err != nil {
 				mygo.RunOnMain(func() {
 					a.serveBusy = false
-					a.serveErr = "启动本地文件服务失败：" + err.Error()
+					a.serveErr = i18n.Tf("serve.local_srv_fail", err.Error())
 					a.statusText = a.serveErr
 					a.invalidate()
 				})
@@ -133,7 +134,7 @@ func (a *desktopApp) startServeAsync() {
 			a.serveBusy = false
 			if err != nil {
 				a.serveErr = err.Error()
-				a.statusText = "开启共享失败：" + singleLineSummary(err.Error(), 60)
+				a.statusText = i18n.Tf("serve.start_fail", singleLineSummary(err.Error(), 60))
 			} else {
 				if localSrv != nil {
 					a.localServeMu.Lock()
@@ -144,9 +145,9 @@ func (a *desktopApp) startServeAsync() {
 				a.serveEntries = entries
 				a.serveTarget = ""
 				if useHTTPS {
-					a.statusText = "已开启内网 HTTPS 服务共享"
+					a.statusText = i18n.T("serve.started_https")
 				} else {
-					a.statusText = "已开启内网 HTTP 服务共享"
+					a.statusText = i18n.T("serve.started_http")
 				}
 			}
 			a.invalidate()
@@ -169,7 +170,7 @@ func (a *desktopApp) resetServeAsync() {
 	}
 	a.serveBusy = true
 	a.serveErr = ""
-	a.statusText = "正在停止全部 Tailscale Serve 共享…"
+	a.statusText = i18n.T("serve.stopping")
 	a.invalidate()
 	go func() {
 		a.stopAllLocalFileServers()
@@ -178,10 +179,10 @@ func (a *desktopApp) resetServeAsync() {
 			a.serveBusy = false
 			if err != nil {
 				a.serveErr = err.Error()
-				a.statusText = "停止共享失败：" + singleLineSummary(err.Error(), 60)
+				a.statusText = i18n.Tf("serve.stop_fail", singleLineSummary(err.Error(), 60))
 			} else {
 				a.serveEntries = nil
-				a.statusText = "已停止全部本地服务共享"
+				a.statusText = i18n.T("serve.stopped_all")
 			}
 			a.invalidate()
 		})
@@ -192,7 +193,7 @@ func (a *desktopApp) pickServeDir() {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:    a.win,
-			Title:     "选择要共享给 Tailnet 的文件夹",
+			Title:     i18n.T("serve.pick_dir_title"),
 			Directory: true,
 		})
 		if err != nil || len(paths) == 0 {
@@ -220,7 +221,7 @@ func (a *desktopApp) loadPeerDetailAsync(p peerItem) {
 		mygo.RunOnMain(func() {
 			a.detailLoading = false
 			if err != nil {
-				a.statusText = "获取节点详情失败：" + err.Error()
+				a.statusText = i18n.Tf("tools.detail_fail", err.Error())
 			} else {
 				a.peerDetails[name] = det
 			}
@@ -239,9 +240,9 @@ func (a *desktopApp) openPeerSSH(p peerItem) {
 		target = user + "@" + target
 	}
 	if err := launchSSHTerminal(target); err != nil {
-		a.statusText = "启动 SSH 终端失败：" + err.Error()
+		a.statusText = i18n.Tf("tools.ssh_fail", err.Error())
 	} else {
-		a.statusText = "已唤起系统终端连接 SSH：" + target
+		a.statusText = i18n.Tf("tools.ssh_ok", target)
 	}
 	a.invalidate()
 }
@@ -250,29 +251,29 @@ func (a *desktopApp) renderToolsPane(c *ui.Context, pal brandPalette) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
 		// Header with Tabs
 		ui.Row(c).FillWidth().MinWidth(0).Padding(14, 20).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, "设备与工具").FontSize(16).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("tools.title")).FontSize(16).Bold().TextColor(pal.text)
 			ui.Spacer(c)
 
 			// Tab switcher (5 compact tabs: Devices + 4 Tailscale tools)
 			ui.Row(c).Padding(3).Radius(10).Background(pal.cardBg).Border(1, pal.border).Gap(3).Children(func() {
-				a.renderToolTab(c, "tab-devices", iconGauge, "在线设备", a.toolsTab == 0, pal, func() {
+				a.renderToolTab(c, "tab-devices", iconGauge, i18n.T("tools.tab_devices"), a.toolsTab == 0, pal, func() {
 					a.toolsTab = 0
 				})
-				a.renderToolTab(c, "tab-netcheck", iconActivity, "网络体检", a.toolsTab == 1, pal, func() {
+				a.renderToolTab(c, "tab-netcheck", iconActivity, i18n.T("tools.tab_netcheck"), a.toolsTab == 1, pal, func() {
 					a.toolsTab = 1
 					if a.netcheckReport == nil && !a.netcheckRunning {
 						a.runNetcheckAsync()
 					}
 				})
-				a.renderToolTab(c, "tab-serve", iconGlobe, "服务共享", a.toolsTab == 2, pal, func() {
+				a.renderToolTab(c, "tab-serve", iconGlobe, i18n.T("tools.tab_serve"), a.toolsTab == 2, pal, func() {
 					a.toolsTab = 2
 					a.refreshServeAsync()
 				})
-				a.renderToolTab(c, "tab-exit", iconCompass, "出口节点", a.toolsTab == 3, pal, func() {
+				a.renderToolTab(c, "tab-exit", iconCompass, i18n.T("tools.tab_exit"), a.toolsTab == 3, pal, func() {
 					a.toolsTab = 3
 					a.refreshExitNodesAsync()
 				})
-				a.renderToolTab(c, "tab-dns", iconSearch, "DNS 诊断", a.toolsTab == 4, pal, func() {
+				a.renderToolTab(c, "tab-dns", iconSearch, i18n.T("tools.tab_dns"), a.toolsTab == 4, pal, func() {
 					a.toolsTab = 4
 					a.refreshDNSStatusAsync()
 				})
@@ -300,30 +301,30 @@ func (a *desktopApp) renderToolsPane(c *ui.Context, pal brandPalette) {
 		// Footer status bar
 		ui.Row(c).FillWidth().MinWidth(0).Padding(5, 18, 8, 18).Gap(12).AlignItems(ui.Center).Background(pal.sidebarBg).Children(func() {
 			ui.Text(c, singleLineSummary(a.statusText, 80)).FontSize(11).TextColor(pal.muted).Grow(1).MinWidth(0).SingleLine().MaxLines(1)
-			ui.Text(c, "Tailscale 设备与诊断工具").FontSize(11).TextColor(pal.muted).Shrink(0)
+			ui.Text(c, i18n.T("tools.footer")).FontSize(11).TextColor(pal.muted).Shrink(0)
 		})
 	})
 }
 
 func (a *desktopApp) renderDevicesTab(c *ui.Context, pal brandPalette) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Textf(c, "Tailnet 设备 (%d 台)", len(a.peers)).FontSize(14).Bold().TextColor(pal.text)
+		ui.Text(c, i18n.Tf("tools.devices_count", len(a.peers))).FontSize(14).Bold().TextColor(pal.text)
 		ui.Spacer(c)
-		pingLbl := "全员测速"
+		pingLbl := i18n.T("tools.ping_all")
 		if a.pingingAll {
-			pingLbl = "测速中…"
+			pingLbl = i18n.T("peer.pinging")
 		}
 		a.renderPillButton(c, "dev-ping-all", iconGauge, pingLbl, false, a.pingingAll, pal, a.pingAllOnlineAsync)
-		refLbl := "刷新"
+		refLbl := i18n.T("common.refresh")
 		if a.refreshing {
-			refLbl = "刷新中…"
+			refLbl = i18n.T("common.refreshing")
 		}
 		a.renderPillButton(c, "dev-refresh", iconRefresh, refLbl, true, a.refreshing, pal, a.refreshPeersAsync)
 	})
 
 	if len(a.peers) == 0 {
 		ui.Column(c).FillWidth().Padding(40, 20).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "暂无其他 Tailnet 设备").FontSize(13).TextColor(pal.muted)
+			ui.Text(c, i18n.T("tools.no_devices")).FontSize(13).TextColor(pal.muted)
 		})
 		return
 	}
@@ -353,7 +354,7 @@ func (a *desktopApp) renderDevicesTab(c *ui.Context, pal brandPalette) {
 						if ps, ok := a.pingResults[p.Name]; ok && (ps.Done || ps.Loading) {
 							sub += " · " + formatPingLong(ps)
 						} else if p.CurAddr != "" {
-							sub += " · P2P 直连"
+							sub += " · " + i18n.T("peer.p2p")
 						} else if p.Relay != "" {
 							sub += fmt.Sprintf(" · DERP(%s)", p.Relay)
 						}
@@ -361,23 +362,23 @@ func (a *desktopApp) renderDevicesTab(c *ui.Context, pal brandPalette) {
 					})
 					ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
 						if p.Ready {
-							a.renderGhostIconButton(c, "dev-send-"+p.Name, iconFolder, "向此设备传文件", false, false, pal, func() {
+							a.renderGhostIconButton(c, "dev-send-"+p.Name, iconFolder, i18n.T("tools.send_file_tip"), false, false, pal, func() {
 								a.selected = p.Name
 								a.activePane = paneFiles
 							})
 						}
 						if p.Online {
 							ps := a.pingResults[p.Name]
-							a.renderGhostIconButton(c, "dev-ping-"+p.Name, iconGauge, "测速", false, ps.Loading, pal, func() {
+							a.renderGhostIconButton(c, "dev-ping-"+p.Name, iconGauge, i18n.T("tools.ping_tip"), false, ps.Loading, pal, func() {
 								a.pingOneAsync(p)
 							})
 						}
 						if p.Online && !strings.EqualFold(p.OS, "windows") {
-							a.renderGhostIconButton(c, "dev-ssh-"+p.Name, iconTerminal, "SSH 连接", false, false, pal, func() {
+							a.renderGhostIconButton(c, "dev-ssh-"+p.Name, iconTerminal, i18n.T("tools.ssh_tip"), false, false, pal, func() {
 								a.openPeerSSH(p)
 							})
 						}
-						a.renderGhostIconButton(c, "dev-info-"+p.Name, iconInfo, "节点深度详情", showDetail, false, pal, func() {
+						a.renderGhostIconButton(c, "dev-info-"+p.Name, iconInfo, i18n.T("tools.detail_tip"), showDetail, false, pal, func() {
 							if a.detailPeer == p.Name {
 								a.detailPeer = ""
 							} else {
@@ -417,7 +418,7 @@ func (a *desktopApp) renderToolTab(c *ui.Context, key string, ic *ui.SVG, label 
 func (a *desktopApp) renderNetcheckTab(c *ui.Context, pal brandPalette) {
 	if a.netcheckErr != "" {
 		ui.Box(c).FillWidth().Padding(12, 14).Radius(10).Background(pal.coral.Alpha(0.12)).Border(1, pal.coral.Alpha(0.35)).Children(func() {
-			ui.Text(c, "体检出错："+a.netcheckErr).FontSize(12).TextColor(pal.coral).Wrap()
+			ui.Text(c, i18n.Tf("nc.err_prefix", a.netcheckErr)).FontSize(12).TextColor(pal.coral).Wrap()
 		})
 	}
 
@@ -425,12 +426,12 @@ func (a *desktopApp) renderNetcheckTab(c *ui.Context, pal brandPalette) {
 	if rep == nil {
 		ui.Row(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, "本机网络与 NAT 穿透体检").FontSize(14).Bold().TextColor(pal.text)
-				ui.Text(c, "检测 UDP 连通性、NAT 类型以及到全球 DERP 中继机房的实时延迟。").FontSize(12).TextColor(pal.muted).Wrap()
+				ui.Text(c, i18n.T("nc.init_title")).FontSize(14).Bold().TextColor(pal.text)
+				ui.Text(c, i18n.T("nc.init_desc")).FontSize(12).TextColor(pal.muted).Wrap()
 			})
-			lbl := "开始体检"
+			lbl := i18n.T("nc.start")
 			if a.netcheckRunning {
-				lbl = "检测中…"
+				lbl = i18n.T("nc.checking")
 			}
 			a.renderPillButton(c, "btn-netcheck-init", iconActivity, lbl, true, a.netcheckRunning, pal, a.runNetcheckAsync)
 		})
@@ -441,28 +442,28 @@ func (a *desktopApp) renderNetcheckTab(c *ui.Context, pal brandPalette) {
 	a.renderGlobeCard(c, pal)
 
 	// 2. Compact 1-row Diagnosis Summary Strip (4 metric tiles)
-	udpStr, udpCol := "不可用", pal.coral
+	udpStr, udpCol := i18n.T("nc.udp_bad"), pal.coral
 	if rep.UDP {
-		udpStr, udpCol = "正常 (可打洞)", pal.ok
+		udpStr, udpCol = i18n.T("nc.udp_ok"), pal.ok
 	}
-	natStr, natCol := "锥形 NAT", pal.ok
+	natStr, natCol := i18n.T("nc.nat_cone"), pal.ok
 	if rep.MappingVariesByDestIP {
-		natStr, natCol = "对称型 NAT", pal.warn
+		natStr, natCol = i18n.T("nc.nat_sym"), pal.warn
 	}
 	ipv4Short := strings.TrimPrefix(strings.TrimSpace(rep.IPv4), "yes, ")
 	if ipv4Short == "" {
 		ipv4Short = "-"
 	}
 	ui.Row(c).FillWidth().MinWidth(0).Gap(10).Children(func() {
-		a.renderStatChip(c, "stat-udp", "UDP 连通性", udpStr, "", udpCol, pal)
-		a.renderStatChip(c, "stat-nat", "NAT 类型", natStr, "", natCol, pal)
-		a.renderStatChip(c, "stat-derp", "首选 DERP", rep.NearestDERP, "", pal.primary, pal)
-		a.renderStatChip(c, "stat-ip", "公网 IPv4", ipv4Short, "IPv6: "+rep.IPv6, pal.text, pal)
+		a.renderStatChip(c, "stat-udp", i18n.T("nc.stat_udp"), udpStr, "", udpCol, pal)
+		a.renderStatChip(c, "stat-nat", i18n.T("nc.stat_nat"), natStr, "", natCol, pal)
+		a.renderStatChip(c, "stat-derp", i18n.T("nc.stat_derp"), rep.NearestDERP, "", pal.primary, pal)
+		a.renderStatChip(c, "stat-ip", i18n.T("nc.stat_ip"), ipv4Short, "IPv6: "+rep.IPv6, pal.text, pal)
 	})
 
 	// 3. DERP latency bars (clickable to focus the 3D globe on any relay)
 	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(6).Children(func() {
-		ui.Textf(c, "DERP 中继延迟排行 (%d 个节点 · 点击聚焦地球)", len(rep.Regions)).FontSize(13).Bold().TextColor(pal.text)
+		ui.Text(c, i18n.Tf("nc.derp_rank", len(rep.Regions))).FontSize(13).Bold().TextColor(pal.text)
 		for _, r := range rep.Regions {
 			r := r
 			isSel := a.globe.selectedCode != "" && strings.EqualFold(a.globe.selectedCode, r.Code)
@@ -483,7 +484,7 @@ func (a *desktopApp) renderNetcheckTab(c *ui.Context, pal brandPalette) {
 			row.Children(func() {
 				ui.Textf(c, "%s (%s)", r.Name, r.Code).Width(170).FontSize(12).TextColor(pal.text).SingleLine().MaxLines(1)
 				if r.Latency == 0 {
-					ui.Text(c, "不可达").FontSize(11).TextColor(pal.muted)
+					ui.Text(c, i18n.T("nc.unreachable")).FontSize(11).TextColor(pal.muted)
 					return
 				}
 				ms := float64(r.Latency.Microseconds()) / 1000.0
@@ -540,17 +541,17 @@ func (a *desktopApp) renderServeTab(c *ui.Context, pal brandPalette) {
 	// Create new serve card
 	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
 		ui.Column(c).Gap(3).Children(func() {
-			ui.Text(c, "一键内网服务共享 (tailscale serve)").FontSize(14).Bold().TextColor(pal.text)
-			ui.Text(c, "把本机端口（如 3000）或本地文件夹分享给同一 tailnet 内的设备。默认走 HTTP（底层 WireGuard 已加密，免证书秒开）。").FontSize(12).TextColor(pal.muted).Wrap()
+			ui.Text(c, i18n.T("serve.title")).FontSize(14).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("serve.desc")).FontSize(12).TextColor(pal.muted).Wrap()
 		})
 
 		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.TextInput(c.Key("serve-target"), &a.serveTarget).
 				Grow(1).MinWidth(0).
-				Placeholder("本地端口（如 3000）、URL 或文件夹路径…")
-			portPh := "端口 80"
+				Placeholder(i18n.T("serve.target_ph"))
+			portPh := i18n.Tf("serve.port_ph", 80)
 			if a.serveUseHTTPS {
-				portPh = "端口 443"
+				portPh = i18n.Tf("serve.port_ph", 443)
 			}
 			ui.TextInput(c.Key("serve-port"), &a.servePort).
 				Width(82).
@@ -564,16 +565,16 @@ func (a *desktopApp) renderServeTab(c *ui.Context, pal brandPalette) {
 					a.serveUseHTTPS = true
 				})
 			})
-			a.renderPillButton(c, "serve-pick-dir", iconFolder, "选目录", false, a.serveBusy, pal, a.pickServeDir)
+			a.renderPillButton(c, "serve-pick-dir", iconFolder, i18n.T("serve.pick_dir"), false, a.serveBusy, pal, a.pickServeDir)
 		})
 
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			lbl := "开启内网共享"
+			lbl := i18n.T("serve.start_btn")
 			if a.serveBusy {
-				lbl = "处理中…"
+				lbl = i18n.T("serve.busy")
 			}
 			a.renderPillButton(c, "serve-start", iconGlobe, lbl, true, a.serveBusy || strings.TrimSpace(a.serveTarget) == "", pal, a.startServeAsync)
-			a.renderIconButton(c, "serve-refresh", iconRefresh, "刷新共享列表", false, a.serveBusy, false, pal, a.refreshServeAsync)
+			a.renderIconButton(c, "serve-refresh", iconRefresh, i18n.T("serve.refresh_tip"), false, a.serveBusy, false, pal, a.refreshServeAsync)
 			if len(a.serveEntries) > 0 {
 				if a.confirmServeReset {
 					confirmBtn := ui.Row(c.Key("serve-reset-confirm")).Padding(7, 13).Radius(8).Gap(6).AlignItems(ui.Center).Background(pal.coral)
@@ -586,7 +587,7 @@ func (a *desktopApp) renderServeTab(c *ui.Context, pal brandPalette) {
 					}
 					confirmBtn.Children(func() {
 						ui.Icon(c, iconTrash).Width(14).Height(14).TextColor(ui.Hex("#ffffff"))
-						ui.Text(c, "确认停止全部").FontSize(12).Bold().TextColor(ui.Hex("#ffffff"))
+						ui.Text(c, i18n.T("serve.confirm_stop")).FontSize(12).Bold().TextColor(ui.Hex("#ffffff"))
 					})
 					cancelBtn := ui.Box(c.Key("serve-reset-cancel")).Padding(7, 10).Radius(8).Border(1, pal.border).Background(pal.mainBg)
 					if cancelBtn.Hovered() {
@@ -596,10 +597,10 @@ func (a *desktopApp) renderServeTab(c *ui.Context, pal brandPalette) {
 						a.confirmServeReset = false
 					}
 					cancelBtn.Children(func() {
-						ui.Text(c, "取消").FontSize(12).TextColor(pal.muted)
+						ui.Text(c, i18n.T("common.cancel")).FontSize(12).TextColor(pal.muted)
 					})
 				} else {
-					a.renderPillButton(c, "serve-reset", iconTrash, "全部停止", false, a.serveBusy, pal, func() {
+					a.renderPillButton(c, "serve-reset", iconTrash, i18n.T("serve.stop_all"), false, a.serveBusy, pal, func() {
 						a.confirmServeReset = true
 					})
 				}
@@ -609,15 +610,15 @@ func (a *desktopApp) renderServeTab(c *ui.Context, pal brandPalette) {
 
 	if a.serveErr != "" {
 		ui.Box(c).FillWidth().Padding(12, 14).Radius(10).Background(pal.coral.Alpha(0.12)).Border(1, pal.coral.Alpha(0.35)).Children(func() {
-			ui.Text(c, "操作失败："+a.serveErr).FontSize(12).TextColor(pal.coral).Wrap()
+			ui.Text(c, i18n.Tf("common.op_failed", a.serveErr)).FontSize(12).TextColor(pal.coral).Wrap()
 		})
 	}
 
 	// Active serves list
 	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(10).Children(func() {
-		ui.Textf(c, "运行中的共享服务 (%d)", len(a.serveEntries)).FontSize(13).Bold().TextColor(pal.text)
+		ui.Text(c, i18n.Tf("serve.active_count", len(a.serveEntries))).FontSize(13).Bold().TextColor(pal.text)
 		if len(a.serveEntries) == 0 {
-			ui.Text(c, "当前没有运行中的 tailscale serve 规则。").FontSize(12).TextColor(pal.muted)
+			ui.Text(c, i18n.T("serve.empty")).FontSize(12).TextColor(pal.muted)
 			return
 		}
 		for i, ent := range a.serveEntries {
@@ -629,23 +630,23 @@ func (a *desktopApp) renderServeTab(c *ui.Context, pal brandPalette) {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 					urlTxt := ui.Text(c.Key("surl-"+ent.URL), ent.URL).FontSize(13).Bold().TextColor(pal.primary).Wrap().Selectable()
 					a.attachSelectCopyMenu(urlTxt, ent.URL, nil)
-					scope := "Tailnet 内网"
+					scope := i18n.T("serve.scope_tailnet")
 					if ent.Funnel {
-						scope = "公网 Funnel"
+						scope = i18n.T("serve.scope_funnel")
 					}
 					displayTarget := ent.Target
 					a.localServeMu.Lock()
 					if lf, ok := a.localServers[ent.Target]; ok {
-						displayTarget = lf.dir + " (内置文件服务)"
+						displayTarget = lf.dir + i18n.T("serve.builtin_filesrv")
 					}
 					a.localServeMu.Unlock()
-					ui.Textf(c, "目标: %s · %s", displayTarget, scope).FontSize(11).TextColor(pal.muted).Wrap()
+					ui.Text(c, i18n.Tf("serve.target_line", displayTarget, scope)).FontSize(11).TextColor(pal.muted).Wrap()
 				})
-				a.renderIconButton(c, "copy-"+ent.URL, iconCopy, "复制链接", false, false, false, pal, func() {
+				a.renderIconButton(c, "copy-"+ent.URL, iconCopy, i18n.T("serve.copy_url"), false, false, false, pal, func() {
 					mygo.Clipboard.WriteText(ent.URL)
-					a.statusText = "已复制链接：" + ent.URL
+					a.statusText = i18n.Tf("serve.copied_url", ent.URL)
 				})
-				a.renderIconButton(c, "open-"+ent.URL, iconExternalLink, "在浏览器中打开", false, false, false, pal, func() {
+				a.renderIconButton(c, "open-"+ent.URL, iconExternalLink, i18n.T("serve.open_browser"), false, false, false, pal, func() {
 					_ = mygo.Shell.OpenExternal(ent.URL)
 				})
 			})
@@ -657,15 +658,15 @@ func (a *desktopApp) renderPeerDetailDrawer(c *ui.Context, peer peerItem, pal br
 	det, hasDet := a.peerDetails[peer.Name]
 	ui.Column(c.Key("peer-detail-"+peer.Name)).FillWidth().MinWidth(0).Padding(12, 18).Background(pal.cardBg).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "节点深度详情 (WhoIs)").FontSize(12).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("tools.detail_title")).FontSize(12).Bold().TextColor(pal.text)
 			if a.detailLoading {
-				ui.Text(c, "加载中…").FontSize(11).TextColor(pal.muted)
+				ui.Text(c, i18n.T("tools.loading")).FontSize(11).TextColor(pal.muted)
 			}
 			ui.Spacer(c)
 			if peer.Online && !strings.EqualFold(peer.OS, "windows") {
 				user := a.sshUsers[peer.Name]
-				ui.Text(c, "SSH 用户:").FontSize(11).TextColor(pal.muted)
-				if ui.TextInput(c.Key("ssh-user-"+peer.Name), &user).Width(96).Placeholder("默认当前用户").Changed() {
+				ui.Text(c, i18n.T("tools.ssh_user")).FontSize(11).TextColor(pal.muted)
+				if ui.TextInput(c.Key("ssh-user-"+peer.Name), &user).Width(96).Placeholder(i18n.T("tools.ssh_user_ph")).Changed() {
 					a.setSSHUser(peer.Name, user)
 				}
 			}
@@ -680,17 +681,17 @@ func (a *desktopApp) renderPeerDetailDrawer(c *ui.Context, peer peerItem, pal br
 		if len(peer.Tags) > 0 {
 			owner = strings.Join(peer.Tags, ", ")
 		}
-		a.renderKVRow(c, "归属 / 标签", owner, pal.text, pal)
+		a.renderKVRow(c, i18n.T("tools.owner_tags"), owner, pal.text, pal)
 		if hasDet {
 			if len(det.Endpoints) > 0 {
 				ep := det.Endpoints
 				if len(ep) > 3 {
 					ep = ep[:3]
 				}
-				a.renderKVRow(c, "打洞地址", strings.Join(ep, ", "), pal.muted, pal)
+				a.renderKVRow(c, i18n.T("tools.endpoints"), strings.Join(ep, ", "), pal.muted, pal)
 			}
 			if det.TxBytes > 0 || det.RxBytes > 0 {
-				a.renderKVRow(c, "流量统计", fmt.Sprintf("↑ %s   ↓ %s", fmtBytes(det.TxBytes), fmtBytes(det.RxBytes)), pal.muted, pal)
+				a.renderKVRow(c, i18n.T("tools.traffic"), fmt.Sprintf("↑ %s   ↓ %s", fmtBytes(det.TxBytes), fmtBytes(det.RxBytes)), pal.muted, pal)
 			}
 		}
 	})
@@ -720,7 +721,7 @@ func (a *desktopApp) refreshExitNodesAsync() {
 			a.exitBusy = false
 			if err != nil {
 				a.exitErr = err.Error()
-				a.statusText = "获取出口节点失败：" + singleLineSummary(err.Error(), 60)
+				a.statusText = i18n.Tf("exit.fetch_fail", singleLineSummary(err.Error(), 60))
 			} else {
 				a.exitNodes = nodes
 			}
@@ -737,9 +738,9 @@ func (a *desktopApp) setExitNodeAsync(target, label string) {
 	a.exitErr = ""
 	allowLAN := a.exitAllowLAN
 	if target == "" {
-		a.statusText = "正在断开出口节点…"
+		a.statusText = i18n.T("exit.disconnecting")
 	} else {
-		a.statusText = "正在切换到出口节点：" + label + "…"
+		a.statusText = i18n.Tf("exit.switching", label)
 	}
 	a.invalidate()
 	go func() {
@@ -752,13 +753,13 @@ func (a *desktopApp) setExitNodeAsync(target, label string) {
 			a.exitBusy = false
 			if err != nil {
 				a.exitErr = err.Error()
-				a.statusText = "切换出口节点失败：" + singleLineSummary(err.Error(), 60)
+				a.statusText = i18n.Tf("exit.switch_fail", singleLineSummary(err.Error(), 60))
 			} else {
 				a.exitNodes = nodes
 				if target == "" {
-					a.statusText = "已断开出口节点，恢复本机直连出网"
+					a.statusText = i18n.T("exit.disconnected")
 				} else {
-					a.statusText = "已连接到出口节点：" + label
+					a.statusText = i18n.Tf("exit.connected", label)
 				}
 			}
 			a.invalidate()
@@ -780,32 +781,32 @@ func (a *desktopApp) renderExitNodeTab(c *ui.Context, pal brandPalette) {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, "出口节点 (Exit Node)").FontSize(14).Bold().TextColor(pal.text)
+					ui.Text(c, i18n.T("exit.title")).FontSize(14).Bold().TextColor(pal.text)
 					if activeNode != nil {
 						ui.Box(c).Padding(2, 8).Radius(10).Background(pal.ok.Alpha(0.14)).Children(func() {
-							ui.Text(c, "已启用 · "+activeNode.Name).FontSize(10.5).Bold().TextColor(pal.ok)
+							ui.Text(c, i18n.Tf("exit.active_badge", activeNode.Name)).FontSize(10.5).Bold().TextColor(pal.ok)
 						})
 					} else {
 						ui.Box(c).Padding(2, 8).Radius(10).Background(pal.border.Alpha(0.7)).Children(func() {
-							ui.Text(c, "未启用（本机直连）").FontSize(10.5).TextColor(pal.muted)
+							ui.Text(c, i18n.T("exit.inactive_badge")).FontSize(10.5).TextColor(pal.muted)
 						})
 					}
 				})
-				ui.Text(c, "将本机全部外网流量经由指定 tailnet 节点转发，适合远程访问家庭网络或安全使用公共 Wi-Fi。").FontSize(12).TextColor(pal.muted).Wrap()
+				ui.Text(c, i18n.T("exit.desc")).FontSize(12).TextColor(pal.muted).Wrap()
 			})
 			if activeNode != nil {
-				a.renderPillButton(c, "exit-disconnect", iconX, "断开出口", false, a.exitBusy, pal, func() {
+				a.renderPillButton(c, "exit-disconnect", iconX, i18n.T("exit.disconnect_btn"), false, a.exitBusy, pal, func() {
 					a.setExitNodeAsync("", "")
 				})
 			}
-			a.renderIconButton(c, "exit-refresh", iconRefresh, "刷新出口节点列表", false, a.exitBusy, false, pal, a.refreshExitNodesAsync)
+			a.renderIconButton(c, "exit-refresh", iconRefresh, i18n.T("exit.refresh_tip"), false, a.exitBusy, false, pal, a.refreshExitNodesAsync)
 		})
 
 		ui.Divider(c)
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, "允许访问本机局域网 (LAN)").FontSize(12.5).Bold().TextColor(pal.text)
-				ui.Text(c, "启用出口节点时仍可直接访问本地路由器、NAS 与打印机（--exit-node-allow-lan-access）。").FontSize(11).TextColor(pal.muted).Wrap()
+				ui.Text(c, i18n.T("exit.allow_lan")).FontSize(12.5).Bold().TextColor(pal.text)
+				ui.Text(c, i18n.T("exit.allow_lan_desc")).FontSize(11).TextColor(pal.muted).Wrap()
 			})
 			allow := a.exitAllowLAN
 			if ui.Switch(c.Key("exit-allow-lan"), &allow).Changed() {
@@ -819,24 +820,24 @@ func (a *desktopApp) renderExitNodeTab(c *ui.Context, pal brandPalette) {
 
 	if a.exitErr != "" {
 		ui.Box(c).FillWidth().Padding(12, 14).Radius(10).Background(pal.coral.Alpha(0.12)).Border(1, pal.coral.Alpha(0.35)).Children(func() {
-			ui.Text(c, "操作失败："+a.exitErr).FontSize(12).TextColor(pal.coral).Wrap()
+			ui.Text(c, i18n.Tf("common.op_failed", a.exitErr)).FontSize(12).TextColor(pal.coral).Wrap()
 		})
 	}
 
 	// Exit nodes list card
 	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(10).Children(func() {
-		ui.Textf(c, "可用出口节点 (%d)", len(a.exitNodes)).FontSize(13).Bold().TextColor(pal.text)
+		ui.Text(c, i18n.Tf("exit.avail_count", len(a.exitNodes))).FontSize(13).Bold().TextColor(pal.text)
 		if len(a.exitNodes) == 0 {
 			ui.Column(c).FillWidth().Padding(12, 6).Gap(8).Children(func() {
-				ui.Text(c, "当前 tailnet 中暂无配置为出口节点的设备。").FontSize(12.5).TextColor(pal.muted)
-				ui.Text(c, "在任意 Linux / NAS / macOS 节点运行以下命令并在 Tailscale 管理后台批准后即可在此一键切换：").FontSize(11.5).TextColor(pal.muted).Wrap()
+				ui.Text(c, i18n.T("exit.empty_title")).FontSize(12.5).TextColor(pal.muted)
+				ui.Text(c, i18n.T("exit.empty_desc")).FontSize(11.5).TextColor(pal.muted).Wrap()
 				const cmd = "tailscale set --advertise-exit-node"
 				ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Border(1, pal.border).Background(pal.mainBg).AlignItems(ui.Center).Gap(8).Children(func() {
 					t := ui.Text(c.Key("exit-adv-cmd"), cmd).Grow(1).MinWidth(0).FontSize(12).TextColor(pal.text).Selectable()
 					a.attachSelectCopyMenu(t, cmd, nil)
-					a.renderIconButton(c, "exit-copy-cmd", iconCopy, "复制命令", false, false, false, pal, func() {
+					a.renderIconButton(c, "exit-copy-cmd", iconCopy, i18n.T("exit.copy_cmd"), false, false, false, pal, func() {
 						mygo.Clipboard.WriteText(cmd)
-						a.statusText = "已复制命令：" + cmd
+						a.statusText = i18n.Tf("exit.copied_cmd", cmd)
 					})
 				})
 			})
@@ -863,11 +864,11 @@ func (a *desktopApp) renderExitNodeTab(c *ui.Context, pal brandPalette) {
 					ui.Text(c, meta).FontSize(11).FontFeatures("tnum").TextColor(pal.muted).SingleLine().MaxLines(1)
 				})
 				if n.Active {
-					a.renderPillButton(c, "exit-off-"+n.ID, iconX, "断开", false, a.exitBusy, pal, func() {
+					a.renderPillButton(c, "exit-off-"+n.ID, iconX, i18n.T("exit.off_btn"), false, a.exitBusy, pal, func() {
 						a.setExitNodeAsync("", "")
 					})
 				} else {
-					a.renderPillButton(c, "exit-use-"+n.ID, iconCompass, "使用此节点", true, a.exitBusy || !n.Online, pal, func() {
+					a.renderPillButton(c, "exit-use-"+n.ID, iconCompass, i18n.T("exit.use_btn"), true, a.exitBusy || !n.Online, pal, func() {
 						target := n.IP
 						if target == "" {
 							target = n.Name
@@ -895,7 +896,7 @@ func (a *desktopApp) refreshDNSStatusAsync() {
 			a.dnsBusy = false
 			if err != nil {
 				a.dnsErr = err.Error()
-				a.statusText = "获取 DNS 状态失败：" + singleLineSummary(err.Error(), 60)
+				a.statusText = i18n.Tf("dns.fetch_fail", singleLineSummary(err.Error(), 60))
 			} else {
 				a.dnsStatus = &st
 			}
@@ -910,7 +911,7 @@ func (a *desktopApp) toggleAcceptDNSAsync(enabled bool) {
 	}
 	a.dnsBusy = true
 	a.dnsErr = ""
-	a.statusText = "正在更新 Tailscale DNS 设置…"
+	a.statusText = i18n.T("dns.updating")
 	a.invalidate()
 	go func() {
 		err := a.ts.SetAcceptDNS(a.ctx, enabled)
@@ -922,13 +923,13 @@ func (a *desktopApp) toggleAcceptDNSAsync(enabled bool) {
 			a.dnsBusy = false
 			if err != nil {
 				a.dnsErr = err.Error()
-				a.statusText = "更新 DNS 设置失败：" + singleLineSummary(err.Error(), 60)
+				a.statusText = i18n.Tf("dns.update_fail", singleLineSummary(err.Error(), 60))
 			} else {
 				a.dnsStatus = &st
 				if enabled {
-					a.statusText = "已开启 Tailscale DNS"
+					a.statusText = i18n.T("dns.enabled_msg")
 				} else {
-					a.statusText = "已关闭 Tailscale DNS（使用系统默认 DNS）"
+					a.statusText = i18n.T("dns.disabled_msg")
 				}
 			}
 			a.invalidate()
@@ -960,37 +961,37 @@ func (a *desktopApp) runDNSQueryAsync() {
 func (a *desktopApp) renderDNSTab(c *ui.Context, pal brandPalette) {
 	if a.dnsErr != "" {
 		ui.Box(c).FillWidth().Padding(12, 14).Radius(10).Background(pal.coral.Alpha(0.12)).Border(1, pal.coral.Alpha(0.35)).Children(func() {
-			ui.Text(c, "DNS 诊断出错："+a.dnsErr).FontSize(12).TextColor(pal.coral).Wrap()
+			ui.Text(c, i18n.Tf("dns.err_prefix", a.dnsErr)).FontSize(12).TextColor(pal.coral).Wrap()
 		})
 	}
 
 	st := a.dnsStatus
 	if st == nil {
 		ui.Row(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(10).Children(func() {
-			lbl := "正在读取 Tailscale DNS 配置…"
+			lbl := i18n.T("dns.loading")
 			if !a.dnsBusy {
-				lbl = "点击右侧按钮读取 DNS 诊断信息"
+				lbl = i18n.T("dns.click_load")
 			}
 			ui.Text(c, lbl).Grow(1).FontSize(13).TextColor(pal.muted)
-			a.renderIconButton(c, "dns-init-refresh", iconRefresh, "刷新 DNS 状态", false, a.dnsBusy, false, pal, a.refreshDNSStatusAsync)
+			a.renderIconButton(c, "dns-init-refresh", iconRefresh, i18n.T("dns.refresh_tip"), false, a.dnsBusy, false, pal, a.refreshDNSStatusAsync)
 		})
 		return
 	}
 
 	// 1. Compact 3-chip summary strip
-	dnsStr, dnsCol := "已关闭", pal.warn
+	dnsStr, dnsCol := i18n.T("dns.state_off"), pal.warn
 	if st.Enabled {
-		dnsStr, dnsCol = "已启用", pal.ok
+		dnsStr, dnsCol = i18n.T("dns.state_on"), pal.ok
 	}
-	magicStr, magicCol := "未启用", pal.muted
+	magicStr, magicCol := i18n.T("dns.state_none"), pal.muted
 	if st.MagicDNS {
 		magicStr = st.MagicDNSSuffix
 		if magicStr == "" {
-			magicStr = "已启用"
+			magicStr = i18n.T("dns.state_on")
 		}
 		magicCol = pal.primary
 	}
-	sysNS := "系统默认"
+	sysNS := i18n.T("dns.sys_default")
 	sysCol := pal.text
 	if len(st.SystemNS) > 0 {
 		sysNS = st.SystemNS[0]
@@ -1003,14 +1004,14 @@ func (a *desktopApp) renderDNSTab(c *ui.Context, pal brandPalette) {
 	}
 	ui.Row(c).FillWidth().MinWidth(0).Gap(10).Children(func() {
 		a.renderStatChip(c, "dns-stat-en", "Tailscale DNS", dnsStr, "", dnsCol, pal)
-		a.renderStatChip(c, "dns-stat-magic", "MagicDNS 后缀", magicStr, "", magicCol, pal)
-		a.renderStatChip(c, "dns-stat-sys", "系统上游 DNS", sysNS, strings.Join(st.SystemNS, "\n"), sysCol, pal)
+		a.renderStatChip(c, "dns-stat-magic", i18n.T("dns.stat_magic"), magicStr, "", magicCol, pal)
+		a.renderStatChip(c, "dns-stat-sys", i18n.T("dns.stat_sys"), sysNS, strings.Join(st.SystemNS, "\n"), sysCol, pal)
 	})
 
 	// Proxy / Fake-IP warning banner if detected
 	if st.HasFakeIPNS {
 		ui.Box(c).FillWidth().Padding(12, 14).Radius(12).Background(pal.warn.Alpha(0.12)).Border(1, pal.warn.Alpha(0.4)).Children(func() {
-			ui.Text(c, "提示：检测到系统 DNS 包含 198.18.x.x（常见于 Clash / Surge Fake-IP 模式）。若 *.ts.net 域名无法访问，请在代理软件中将 *.ts.net 与 100.64.0.0/10 加入直连/跳过规则。").FontSize(12).TextColor(pal.warn).Wrap()
+			ui.Text(c, i18n.T("dns.fakeip_banner")).FontSize(12).TextColor(pal.warn).Wrap()
 		})
 	}
 
@@ -1018,21 +1019,21 @@ func (a *desktopApp) renderDNSTab(c *ui.Context, pal brandPalette) {
 	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, "域名解析测试与代理劫持检测").FontSize(14).Bold().TextColor(pal.text)
-				ui.Text(c, "输入任意 .ts.net 内网域名或公网域名，检测本机实际解析结果、耗时与是否命中 Fake-IP。").FontSize(12).TextColor(pal.muted).Wrap()
+				ui.Text(c, i18n.T("dns.test_title")).FontSize(14).Bold().TextColor(pal.text)
+				ui.Text(c, i18n.T("dns.test_desc")).FontSize(12).TextColor(pal.muted).Wrap()
 			})
-			a.renderIconButton(c, "dns-refresh", iconRefresh, "刷新 DNS 状态", false, a.dnsBusy, false, pal, a.refreshDNSStatusAsync)
+			a.renderIconButton(c, "dns-refresh", iconRefresh, i18n.T("dns.refresh_tip"), false, a.dnsBusy, false, pal, a.refreshDNSStatusAsync)
 		})
 
-		ph := "输入域名（留空将自动测试本机 MagicDNS 域名）…"
+		ph := i18n.T("dns.test_ph")
 		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.TextInput(c.Key("dns-query-input"), &a.dnsQueryDomain).
 				Grow(1).MinWidth(0).
 				Placeholder(ph).
 				OnSubmit(a.runDNSQueryAsync)
-			qLbl := "测试解析"
+			qLbl := i18n.T("dns.test_btn")
 			if a.dnsQuerying {
-				qLbl = "解析中…"
+				qLbl = i18n.T("dns.testing")
 			}
 			a.renderPillButton(c, "dns-query-btn", iconSearch, qLbl, true, a.dnsQuerying, pal, a.runDNSQueryAsync)
 		})
@@ -1045,13 +1046,13 @@ func (a *desktopApp) renderDNSTab(c *ui.Context, pal brandPalette) {
 					ui.Textf(c, "%.1f ms", ms).FontSize(11).Bold().FontFeatures("tnum").TextColor(pal.muted)
 				})
 				if res.Err != "" {
-					ui.Text(c, "解析失败："+res.Err).FontSize(12).TextColor(pal.coral).Wrap()
+					ui.Text(c, i18n.Tf("dns.resolve_fail", res.Err)).FontSize(12).TextColor(pal.coral).Wrap()
 				} else {
 					ipLine := strings.Join(res.IPs, "  /  ")
 					t := ui.Text(c.Key("dns-res-ips"), ipLine).FontSize(12).FontFeatures("tnum").TextColor(pal.ok).Wrap().Selectable()
 					a.attachSelectCopyMenu(t, ipLine, nil)
 					if res.FakeIP {
-						ui.Text(c, "警告：解析结果命中 198.18.0.0/15（代理 Fake-IP）。如果是 .ts.net 域名，说明被本地代理劫持，需在代理规则中放行 *.ts.net。").FontSize(11.5).TextColor(pal.warn).Wrap()
+						ui.Text(c, i18n.T("dns.fakeip_warn")).FontSize(11.5).TextColor(pal.warn).Wrap()
 					}
 				}
 			})
@@ -1061,25 +1062,25 @@ func (a *desktopApp) renderDNSTab(c *ui.Context, pal brandPalette) {
 	// 3. Detailed DNS configuration & toggle card
 	ui.Column(c).FillWidth().MinWidth(0).Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(10).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Tailscale DNS 配置详情").FontSize(13).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("dns.detail_title")).FontSize(13).Bold().TextColor(pal.text)
 			ui.Spacer(c)
-			ui.Text(c, "接受 Tailscale DNS").FontSize(11.5).TextColor(pal.muted)
+			ui.Text(c, i18n.T("dns.accept_toggle")).FontSize(11.5).TextColor(pal.muted)
 			acc := st.Enabled
 			if ui.Switch(c.Key("dns-accept-switch"), &acc).Changed() && !a.dnsBusy {
 				a.toggleAcceptDNSAsync(acc)
 			}
 		})
 		a.renderKVRow(c, "MagicDNS", magicStr, pal.primary, pal)
-		a.renderKVRow(c, "搜索域", joinOrDash(st.SearchDomains), pal.text, pal)
+		a.renderKVRow(c, i18n.T("dns.kv_search"), joinOrDash(st.SearchDomains), pal.text, pal)
 		a.renderKVRow(c, "Split DNS", joinOrDash(st.SplitRoutes), pal.text, pal)
-		a.renderKVRow(c, "上游解析器", joinOrDash(st.Resolvers), pal.text, pal)
-		a.renderKVRow(c, "系统 DNS", joinOrDash(st.SystemNS), sysCol, pal)
+		a.renderKVRow(c, i18n.T("dns.kv_resolvers"), joinOrDash(st.Resolvers), pal.text, pal)
+		a.renderKVRow(c, i18n.T("dns.kv_sys"), joinOrDash(st.SystemNS), sysCol, pal)
 	})
 }
 
 func joinOrDash(items []string) string {
 	if len(items) == 0 {
-		return "（默认 / 无自定义）"
+		return i18n.T("dns.default_empty")
 	}
 	return strings.Join(items, "\n")
 }

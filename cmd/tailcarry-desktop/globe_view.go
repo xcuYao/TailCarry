@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"tailcarry/internal/geo"
+	"tailcarry/internal/i18n"
 	"tailcarry/internal/tsclient"
 )
 
@@ -133,13 +134,13 @@ func (a *desktopApp) resolveGlobeAsync(rep tsclient.NetcheckReport) {
 		if !hasOrigin {
 			for _, n := range nodes {
 				if n.IsNearest && !n.Estimated {
-					origin = geo.Coord{Lat: n.Coord.Lat, Lon: n.Coord.Lon, City: "本机（估算）"}
+					origin = geo.Coord{Lat: n.Coord.Lat, Lon: n.Coord.Lon, City: i18n.T("globe.self_est")}
 					hasOrigin = true
 					break
 				}
 			}
 			if !hasOrigin {
-				origin = geo.Coord{Lat: 35.0, Lon: 112.0, City: "本机"}
+				origin = geo.Coord{Lat: 35.0, Lon: 112.0, City: i18n.T("globe.self")}
 				hasOrigin = true
 			}
 		}
@@ -284,13 +285,13 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 		ui.Row(c).FillWidth().MinWidth(0).Padding(12, 16, 4, 16).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, "全球 DERP 拓扑视图").FontSize(14).Bold().TextColor(pal.text)
+					ui.Text(c, i18n.T("globe.title")).FontSize(14).Bold().TextColor(pal.text)
 					if g.hasOrigin && g.originCity != "" {
 						ui.Box(c).Padding(2, 8).Radius(10).Background(pal.primary.Alpha(0.12)).Children(func() {
-							ui.Text(c, "本机 · "+g.originCity).FontSize(10).Bold().TextColor(pal.primary)
+							ui.Text(c, i18n.T("globe.self")+" · "+g.originCity).FontSize(10).Bold().TextColor(pal.primary)
 						})
 					} else if g.resolving {
-						ui.Text(c, "正在解析节点坐标…").FontSize(11).TextColor(pal.muted)
+						ui.Text(c, i18n.T("globe.resolving")).FontSize(11).TextColor(pal.muted)
 					}
 				})
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -302,7 +303,7 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 
 			// Compact HUD controls: Auto-spin toggle, Reset to origin, Re-run netcheck
 			spinBtn := ui.Box(c.Key("globe-spin")).Padding(5, 9).Radius(8).
-				Background(pal.mainBg).Border(1, cardBorder).Tooltip("切换地球自动旋转")
+				Background(pal.mainBg).Border(1, cardBorder).Tooltip(i18n.T("globe.spin_tip"))
 			if g.autoSpin {
 				spinBtn.Border(1, pal.primary.Alpha(0.55)).Background(pal.soft)
 			}
@@ -314,17 +315,17 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 				g.focusing = false
 			}
 			spinBtn.Children(func() {
-				lbl := "自转: 关"
+				lbl := i18n.T("globe.spin_off")
 				col := pal.muted
 				if g.autoSpin {
-					lbl = "自转: 开"
+					lbl = i18n.T("globe.spin_on")
 					col = pal.primary
 				}
 				ui.Text(c, lbl).FontSize(11).Bold().TextColor(col)
 			})
 
 			resetBtn := ui.Box(c.Key("globe-reset")).Padding(5, 9).Radius(8).
-				Background(pal.mainBg).Border(1, cardBorder).Tooltip("回到本机视角")
+				Background(pal.mainBg).Border(1, cardBorder).Tooltip(i18n.T("globe.reset_tip"))
 			if resetBtn.Hovered() {
 				resetBtn.Background(pal.soft)
 			}
@@ -335,12 +336,12 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 				g.autoSpin = true
 			}
 			resetBtn.Children(func() {
-				ui.Text(c, "回到本机").FontSize(11).Bold().TextColor(pal.text)
+				ui.Text(c, i18n.T("globe.reset")).FontSize(11).Bold().TextColor(pal.text)
 			})
 
-			recheckTip := "重新进行网络体检"
+			recheckTip := i18n.T("globe.recheck")
 			if a.netcheckRunning {
-				recheckTip = "正在检测…"
+				recheckTip = i18n.T("nc.checking")
 			}
 			a.renderIconButton(c, "btn-netcheck", iconRefresh, recheckTip, false, a.netcheckRunning, false, pal, a.runNetcheckAsync)
 		})
@@ -612,7 +613,7 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 				p.Fill(ui.Rect{X: ox - 5.0, Y: oy - 5.0, W: 10, H: 10}, ui.Hex("#2563EB").Alpha(0.24), 5.0)
 				p.Fill(ui.Rect{X: ox - 3.4, Y: oy - 3.4, W: 6.8, H: 6.8}, ui.Hex("#2563EB"), 3.4)
 				p.Fill(ui.Rect{X: ox - 1.4, Y: oy - 1.4, W: 2.8, H: 2.8}, ui.Hex("#FFFFFF"), 1.4)
-				p.Text(ox+8, oy-6, "本机", 11, ui.Hex("#1E3A5F"))
+				p.Text(ox+8, oy-6, i18n.T("globe.self"), 11, ui.Hex("#1E3A5F"))
 			}
 
 			// 9. Frosted light tooltip badge for hovered or selected node
@@ -631,7 +632,7 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 				ms := float64(n.Latency.Microseconds()) / 1000.0
 				tag := ""
 				if n.IsCustom {
-					tag = " · 自建"
+					tag = i18n.T("globe.custom_tag")
 				}
 				label := fmt.Sprintf("%s (%s) · %.1f ms%s", n.Name, n.Code, ms, tag)
 				tw := float32(len([]rune(label)))*7.2 + 22
@@ -653,7 +654,7 @@ func (a *desktopApp) renderGlobeCard(c *ui.Context, pal brandPalette) {
 
 		// Subtle bottom hint bar
 		ui.Row(c).FillWidth().Padding(2, 16, 10, 16).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "拖拽旋转 · 双指捏合 / 滚轮缩放 · 悬停查看延迟 · 点击下方排行聚焦机房").FontSize(10.5).TextColor(pal.muted)
+			ui.Text(c, i18n.T("globe.hint")).FontSize(10.5).TextColor(pal.muted)
 		})
 	})
 }

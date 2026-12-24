@@ -43,6 +43,7 @@ type Config struct {
 	Inbox     string            `json:"inbox,omitempty"`
 	SSHUsers  map[string]string `json:"sshUsers,omitempty"`
 	ShowTray  *bool             `json:"showTray,omitempty"`
+	Language  string            `json:"language,omitempty"` // "" / "auto" | "zh-CN" | "en"
 	Clipboard ClipboardConfig   `json:"clipboard,omitempty"`
 }
 
