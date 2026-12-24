@@ -21,7 +21,7 @@
       --accent-hover: #0062cc;
       --accent-ink: #ffffff;
       --seg-bg: #e8e8ed;
-      --shadow-win: 0 24px 64px rgba(0, 0, 0, 0.10), 0 4px 16px rgba(0, 0, 0, 0.06);
+      --shadow-win: 0 24px 64px rgba(0, 0, 0, 0.10), 0 4px 16px rgba(0, 0, 0, 0.05);
 
       --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei", sans-serif;
       --text-h2: clamp(1.625rem, 2.8vw, 2.125rem);
@@ -63,6 +63,7 @@
       color: var(--text);
       background: var(--bg);
       font-variant-numeric: tabular-nums;
+      overflow-x: hidden;
     }
 
     a {
@@ -142,38 +143,72 @@
       opacity: 1;
     }
 
-    /* Segmented language switcher */
+    /* Segmented control with animated sliding pill indicator */
     .seg {
+      position: relative;
       display: inline-flex;
-      padding: 2px;
-      border-radius: 8px;
+      padding: 3px;
+      border-radius: 9px;
       background: var(--seg-bg);
       gap: 2px;
     }
 
+    .seg-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 0;
+      border-radius: 7px;
+      background: var(--surface);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10);
+      pointer-events: none;
+      transition: transform 240ms var(--ease), width 240ms var(--ease);
+      will-change: transform, width;
+    }
+
     .seg button {
+      position: relative;
+      z-index: 1;
       border: 0;
       background: transparent;
       color: var(--muted);
       font: inherit;
       font-size: var(--text-sm);
       font-weight: 500;
-      padding: 4px 10px;
-      border-radius: 6px;
+      padding: 5px 12px;
+      border-radius: 7px;
       cursor: pointer;
-      transition: background-color 180ms var(--ease), color 180ms var(--ease);
+      transition: color 180ms var(--ease);
     }
 
     .seg button[aria-pressed="true"],
     .seg button[aria-selected="true"] {
-      background: var(--surface);
       color: var(--text);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
 
-    /* Hero section: centered monumental headline + interactive product stage */
+    /* Staggered hero entrance */
+    @keyframes riseIn {
+      from {
+        opacity: 0;
+        transform: translateY(18px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .hero-anim {
+      animation: riseIn 560ms var(--ease) both;
+    }
+    .hero-d1 { animation-delay: 60ms; }
+    .hero-d2 { animation-delay: 130ms; }
+    .hero-d3 { animation-delay: 200ms; }
+    .hero-d4 { animation-delay: 270ms; }
+
+    /* Hero section */
     .hero {
-      padding: 64px 24px 80px;
+      padding: 64px 24px 84px;
       background: linear-gradient(180deg, var(--bg) 0%, var(--bg-subtle) 100%);
     }
 
@@ -205,7 +240,7 @@
       flex-direction: column;
       align-items: center;
       gap: 12px;
-      margin-bottom: 48px;
+      margin-bottom: 44px;
     }
 
     .btn-primary {
@@ -219,14 +254,20 @@
       color: var(--accent-ink);
       font-size: var(--text-body);
       font-weight: 600;
-      transition: background-color 180ms var(--ease), transform 180ms var(--ease);
+      box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 32%, transparent);
+      transition: background-color 180ms var(--ease), transform 180ms var(--ease), box-shadow 180ms var(--ease);
     }
 
     .btn-primary:hover {
       background: var(--accent-hover);
       color: var(--accent-ink);
       opacity: 1;
-      transform: translateY(-1px);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 38%, transparent);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
     }
 
     .cta-alt {
@@ -247,17 +288,25 @@
       opacity: 1;
     }
 
-    /* Interactive showcase stage */
-    .stage-tabs {
+    /* Showcase controls: feature tabs + OS chrome preview switch */
+    .stage-controls {
       display: flex;
+      align-items: center;
       justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
       margin-bottom: 20px;
     }
 
-    .stage-tabs .seg button {
+    .stage-controls .seg button {
       padding: 6px 16px;
     }
 
+    .os-seg button {
+      padding: 6px 12px !important;
+    }
+
+    /* Native macOS / Windows 11 adaptive window frame */
     .window-frame {
       position: relative;
       max-width: 960px;
@@ -267,16 +316,38 @@
       background: var(--surface);
       border: 1px solid var(--border);
       box-shadow: var(--shadow-win);
+      transition: border-radius 220ms var(--ease), transform 260ms var(--ease), box-shadow 260ms var(--ease);
+    }
+
+    .window-frame:hover {
+      transform: translateY(-2px);
+    }
+
+    .window-frame.os-windows {
+      border-radius: 8px;
     }
 
     .window-bar {
-      height: 34px;
+      height: 36px;
       padding: 0 14px;
       display: flex;
       align-items: center;
-      gap: 7px;
+      justify-content: space-between;
       background: var(--bg-subtle);
       border-bottom: 1px solid var(--border);
+      user-select: none;
+    }
+
+    .win-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .mac-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
     }
 
     .dot {
@@ -288,17 +359,52 @@
     .dot-y { background: #febc2e; }
     .dot-g { background: #28c840; }
 
+    .win-app-icon {
+      display: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+    }
+
     .window-title {
-      margin-left: 8px;
       font-size: var(--text-sm);
       color: var(--muted);
       font-weight: 500;
     }
 
+    .win-controls {
+      display: none;
+      align-items: center;
+      gap: 18px;
+      color: var(--muted);
+      padding-right: 2px;
+    }
+
+    .win-controls svg {
+      width: 11px;
+      height: 11px;
+      display: block;
+    }
+
+    .window-frame.os-windows .mac-dots {
+      display: none;
+    }
+
+    .window-frame.os-windows .win-app-icon {
+      display: block;
+    }
+
+    .window-frame.os-windows .win-controls {
+      display: flex;
+    }
+
+    /* Exact 1920 x 1256 screenshot ratio — zero edge cropping */
     .stage-viewport {
       position: relative;
-      aspect-ratio: 960 / 660;
+      width: 100%;
+      aspect-ratio: 1920 / 1256;
       background: var(--surface);
+      cursor: zoom-in;
     }
 
     .stage-img {
@@ -306,18 +412,34 @@
       inset: 0;
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       opacity: 0;
+      transform: scale(0.985);
       pointer-events: none;
-      transition: opacity 220ms var(--ease);
+      transition: opacity 240ms var(--ease), transform 280ms var(--ease);
+      will-change: opacity, transform;
     }
 
     .stage-img.active {
       opacity: 1;
+      transform: scale(1);
       pointer-events: auto;
     }
 
-    /* Editorial feature rows (whitespace + hairline dividers, zero card cages) */
+    /* Scroll-triggered reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 520ms var(--ease), transform 520ms var(--ease);
+      will-change: opacity, transform;
+    }
+
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Editorial feature rows */
     .section {
       max-width: 1040px;
       margin: 0 auto;
@@ -326,7 +448,7 @@
 
     .feature-row {
       display: grid;
-      grid-template-columns: 1fr 1.15fr;
+      grid-template-columns: 1fr 1.2fr;
       gap: 56px;
       align-items: center;
       padding: 56px 0;
@@ -339,7 +461,7 @@
     }
 
     .feature-row.reverse {
-      grid-template-columns: 1.15fr 1fr;
+      grid-template-columns: 1.2fr 1fr;
     }
 
     .feature-row.reverse .feature-copy {
@@ -390,8 +512,15 @@
       border-radius: 12px;
       overflow: hidden;
       border: 1px solid var(--border);
-      background: var(--bg-subtle);
+      background: var(--surface);
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06);
+      cursor: zoom-in;
+      transition: transform 240ms var(--ease), box-shadow 240ms var(--ease);
+    }
+
+    .feature-media:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.10);
     }
 
     .feature-media img {
@@ -509,6 +638,44 @@
       opacity: 1;
     }
 
+    /* Fullscreen Lightbox for crisp screenshot inspection */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms var(--ease);
+      cursor: zoom-out;
+    }
+
+    .lightbox.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .lightbox img {
+      max-width: min(1240px, 94vw);
+      max-height: 90vh;
+      width: auto;
+      height: auto;
+      border-radius: 12px;
+      box-shadow: 0 32px 96px rgba(0, 0, 0, 0.45);
+      transform: scale(0.96);
+      transition: transform 240ms var(--ease);
+    }
+
+    .lightbox.open img {
+      transform: scale(1);
+    }
+
     @media (max-width: 820px) {
       .nav-links {
         display: none;
@@ -532,6 +699,7 @@
 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
+      .hero-anim, .reveal { animation: none !important; opacity: 1 !important; transform: none !important; }
       *, *::before, *::after { transition: none !important; }
     }
   </style>
@@ -549,7 +717,8 @@
           <a href="#download" data-i18n="nav_download">下载</a>
           <a href="https://github.com/xcuYao/TailCarry" target="_blank" rel="noopener">GitHub</a>
         </nav>
-        <div class="seg" role="group" aria-label="Language">
+        <div class="seg" id="seg-lang" role="group" aria-label="Language">
+          <span class="seg-thumb" aria-hidden="true"></span>
           <button type="button" id="lang-zh" aria-pressed="true">中文</button>
           <button type="button" id="lang-en" aria-pressed="false">EN</button>
         </div>
@@ -560,9 +729,9 @@
   <main>
     <section class="hero">
       <div class="hero-inner">
-        <h1 data-i18n="hero_title">让 Tailscale 设备间复制粘贴与传文件浑然一体</h1>
-        <p class="hero-sub" data-i18n="hero_sub">轻量纯 Go 原生桌面工具，直接复用本机 Tailscale 加密直连，在 macOS 与 Windows 间同步剪贴板、快传文件并诊断网络。</p>
-        <div class="cta-wrap">
+        <h1 class="hero-anim hero-d1" data-i18n="hero_title">让 Tailscale 设备间复制粘贴与传文件浑然一体</h1>
+        <p class="hero-sub hero-anim hero-d2" data-i18n="hero_sub">轻量纯 Go 原生桌面工具，直接复用本机 Tailscale 加密直连，在 macOS 与 Windows 间同步剪贴板、快传文件并诊断网络。</p>
+        <div class="cta-wrap hero-anim hero-d3">
           <a class="btn-primary" id="primary-dl" href="https://github.com/xcuYao/TailCarry/releases/latest">
             <span id="primary-dl-label">下载 macOS 版</span>
           </a>
@@ -573,22 +742,38 @@
           </div>
         </div>
 
-        <div class="stage-tabs">
-          <div class="seg" role="tablist" aria-label="Product views">
+        <div class="stage-controls hero-anim hero-d4">
+          <div class="seg" id="seg-tabs" role="tablist" aria-label="Product views">
+            <span class="seg-thumb" aria-hidden="true"></span>
             <button type="button" role="tab" aria-selected="true" data-tab="clipboard" data-i18n="tab_clipboard">剪贴板共享</button>
             <button type="button" role="tab" aria-selected="false" data-tab="files" data-i18n="tab_files">文件快传</button>
             <button type="button" role="tab" aria-selected="false" data-tab="netcheck" data-i18n="tab_netcheck">网络体检</button>
           </div>
+          <div class="seg os-seg" id="seg-os" role="group" aria-label="Preview OS frame">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" data-os="mac" aria-pressed="true">macOS</button>
+            <button type="button" data-os="win" aria-pressed="false">Windows</button>
+          </div>
         </div>
 
-        <div class="window-frame">
+        <div class="window-frame hero-anim hero-d4" id="window-frame">
           <div class="window-bar">
-            <span class="dot dot-r"></span>
-            <span class="dot dot-y"></span>
-            <span class="dot dot-g"></span>
-            <span class="window-title">TailCarry</span>
+            <div class="win-left">
+              <div class="mac-dots" aria-hidden="true">
+                <span class="dot dot-r"></span>
+                <span class="dot dot-y"></span>
+                <span class="dot dot-g"></span>
+              </div>
+              <img class="win-app-icon" src="./assets/icon.png" alt="" aria-hidden="true" />
+              <span class="window-title">TailCarry</span>
+            </div>
+            <div class="win-controls" aria-hidden="true">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><line x1="1" y1="6" x2="11" y2="6"/></svg>
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg>
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/></svg>
+            </div>
           </div>
-          <div class="stage-viewport">
+          <div class="stage-viewport" id="stage-viewport">
             <img class="stage-img active" data-panel="clipboard" src="./assets/screenshot-clipboard.png" alt="TailCarry Clipboard Sync" />
             <img class="stage-img" data-panel="files" src="./assets/screenshot-files.png" alt="TailCarry File Transfer" />
             <img class="stage-img" data-panel="netcheck" src="./assets/screenshot-netcheck.png" alt="TailCarry Network Check 3D Globe" />
@@ -598,7 +783,7 @@
     </section>
 
     <section class="section" id="features">
-      <article class="feature-row">
+      <article class="feature-row reveal">
         <div class="feature-copy">
           <h2 data-i18n="f1_title">剪贴板自动同步，保留最近 20 条历史</h2>
           <p data-i18n="f1_desc">在 Windows 截图或复制图片，切到 Mac 直接粘贴原图。所有内容仅在你的 Tailnet 内直传，历史记录存于内存、退出即清空。</p>
@@ -608,12 +793,12 @@
             <li data-i18n="f1_b3">支持自动同步与手动推送切换、单条置顶以及耗时悬停查看</li>
           </ul>
         </div>
-        <div class="feature-media">
+        <div class="feature-media" data-zoom="./assets/screenshot-clipboard.png">
           <img src="./assets/screenshot-clipboard.png" alt="Clipboard sync preview" loading="lazy" />
         </div>
       </article>
 
-      <article class="feature-row reverse">
+      <article class="feature-row reverse reveal">
         <div class="feature-copy">
           <h2 data-i18n="f2_title">拖拽即传，大文件点对点直达</h2>
           <p data-i18n="f2_desc">摆脱聊天窗口的干扰。选中在线设备后拖入单个或多个文件，直接走 WireGuard 隧道高速传输，无需中转服务器。</p>
@@ -623,12 +808,12 @@
             <li data-i18n="f2_b3">基于 Tailscale WhoIs 身份鉴权，仅允许同网设备连接</li>
           </ul>
         </div>
-        <div class="feature-media">
+        <div class="feature-media" data-zoom="./assets/screenshot-files.png">
           <img src="./assets/screenshot-files.png" alt="Direct file transfer preview" loading="lazy" />
         </div>
       </article>
 
-      <article class="feature-row">
+      <article class="feature-row reveal">
         <div class="feature-copy">
           <h2 data-i18n="f3_title">内置 Tailscale 网络体检与 3D 拓扑地球</h2>
           <p data-i18n="f3_desc">无需反复敲命令行，在桌面端一站查看 NAT 打洞状态、全球 DERP 延迟分布以及节点详情。</p>
@@ -638,7 +823,7 @@
             <li data-i18n="f3_b3">集成 Tailscale Serve 共享、Exit Node 出口切换与 DNS 诊断</li>
           </ul>
         </div>
-        <div class="feature-media">
+        <div class="feature-media" data-zoom="./assets/screenshot-netcheck.png">
           <img src="./assets/screenshot-netcheck.png" alt="Tailscale network check 3D globe preview" loading="lazy" />
         </div>
       </article>
@@ -646,7 +831,7 @@
 
     <section class="download-band" id="download">
       <div class="section">
-        <div class="download-grid">
+        <div class="download-grid reveal">
           <div>
             <h2 data-i18n="dl_title">立即下载 TailCarry</h2>
             <p data-i18n="dl_desc">纯 Go 原生渲染（约 17 MB），不捆绑 Electron，内置一键自动更新。完全开源并遵循 MIT 协议。</p>
@@ -690,6 +875,10 @@
       <a href="https://github.com/xcuYao/TailCarry/issues" target="_blank" rel="noopener">Issues</a>
     </div>
   </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <img id="lightbox-img" src="" alt="Preview" />
+  </div>
 
   <script>
     const I18N = {
@@ -774,6 +963,19 @@
     let macURL = "https://github.com/xcuYao/TailCarry/releases/latest/download/tailcarry-desktop-macos-arm64.dmg";
     let winURL = "https://github.com/xcuYao/TailCarry/releases/latest/download/tailcarry-desktop-windows-amd64.exe";
 
+    function syncSegThumb(segEl) {
+      if (!segEl) return;
+      const thumb = segEl.querySelector(".seg-thumb");
+      const active = segEl.querySelector('button[aria-pressed="true"], button[aria-selected="true"]');
+      if (!thumb || !active) return;
+      thumb.style.width = active.offsetWidth + "px";
+      thumb.style.transform = "translateX(" + active.offsetLeft + "px)";
+    }
+
+    function syncAllThumbs() {
+      document.querySelectorAll(".seg").forEach(syncSegThumb);
+    }
+
     function applyLang(lang) {
       currentLang = lang;
       document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
@@ -785,6 +987,7 @@
         if (dict[key]) el.textContent = dict[key];
       });
       updateDownloadButtons();
+      requestAnimationFrame(syncAllThumbs);
     }
 
     function updateDownloadButtons() {
@@ -807,10 +1010,23 @@
       document.getElementById("dl-win").href = winURL;
     }
 
+    function setPreviewOS(os) {
+      const frame = document.getElementById("window-frame");
+      frame.classList.toggle("os-windows", os === "win");
+      document.querySelectorAll("#seg-os button").forEach((b) => {
+        b.setAttribute("aria-pressed", b.getAttribute("data-os") === os);
+      });
+      syncSegThumb(document.getElementById("seg-os"));
+    }
+
     document.getElementById("lang-zh").addEventListener("click", () => applyLang("zh"));
     document.getElementById("lang-en").addEventListener("click", () => applyLang("en"));
 
-    // Interactive product tabs
+    document.querySelectorAll("#seg-os button").forEach((btn) => {
+      btn.addEventListener("click", () => setPreviewOS(btn.getAttribute("data-os")));
+    });
+
+    // Interactive product tabs with sliding thumb
     document.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = btn.getAttribute("data-tab");
@@ -818,14 +1034,49 @@
         document.querySelectorAll("[data-panel]").forEach((img) => {
           img.classList.toggle("active", img.getAttribute("data-panel") === target);
         });
+        syncSegThumb(document.getElementById("seg-tabs"));
       });
     });
+
+    // Lightbox click-to-zoom on stage & feature screenshots
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightbox-img");
+    function openLightbox(src) {
+      lightboxImg.src = src;
+      lightbox.classList.add("open");
+    }
+    function closeLightbox() {
+      lightbox.classList.remove("open");
+    }
+    document.getElementById("stage-viewport").addEventListener("click", () => {
+      const active = document.querySelector(".stage-img.active");
+      if (active) openLightbox(active.src);
+    });
+    document.querySelectorAll("[data-zoom]").forEach((el) => {
+      el.addEventListener("click", () => openLightbox(el.getAttribute("data-zoom")));
+    });
+    lightbox.addEventListener("click", closeLightbox);
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeLightbox();
+    });
+
+    // Scroll reveal observer
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("visible");
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
 
     // Header scroll border
     const nav = document.getElementById("nav");
     window.addEventListener("scroll", () => {
       nav.classList.toggle("scrolled", window.scrollY > 8);
     }, { passive: true });
+    window.addEventListener("resize", syncAllThumbs);
 
     // Fetch latest release tag and asset URLs dynamically
     fetch("https://api.github.com/repos/xcuYao/TailCarry/releases/latest")
@@ -843,7 +1094,9 @@
       })
       .catch(() => {});
 
+    setPreviewOS(isWin ? "win" : "mac");
     applyLang(currentLang);
+    window.addEventListener("load", syncAllThumbs);
   </script>
 </body>
 </html>
