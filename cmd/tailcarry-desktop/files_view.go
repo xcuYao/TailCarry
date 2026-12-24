@@ -156,9 +156,9 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 	pane.Children(func() {
 		peer, hasPeer := a.selectedPeer()
 
-		// Header: Title + Target peer pills + Open Inbox
+		// Header: Title + Target peer dropdown + Open Inbox
 		ui.Row(c).FillWidth().MinWidth(0).Padding(12, 20).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, i18n.T("files.title")).FontSize(15).Bold().TextColor(pal.text)
+			ui.Text(c, i18n.T("files.title")).FontSize(15).Bold().TextColor(pal.text).Shrink(0).SingleLine()
 
 			var selectable []peerItem
 			for _, p := range a.peers {
@@ -167,35 +167,75 @@ func (a *desktopApp) renderFilesPane(c *ui.Context, pal brandPalette) {
 				}
 			}
 			if len(selectable) > 0 {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					for _, p := range selectable {
-						p := p
-						active := p.Name == a.selected
-						chip := ui.Row(c.Key("ft-peer-"+p.Name)).Padding(4, 10).Radius(7).Gap(6).AlignItems(ui.Center)
-						if active {
-							chip.Background(pal.soft)
-						} else if chip.Hovered() {
-							chip.Background(pal.cardBg)
-						}
-						if chip.Clicked() {
-							a.selected = p.Name
-						}
-						chip.Children(func() {
-							ui.Box(c).Width(7).Height(7).Radius(4).Background(peerDotColor(p, pal))
-							lbl := p.Name
-							if tag, _ := peerSpeedTag(p, a.pingResults[p.Name], pal); tag != "" {
-								lbl = fmt.Sprintf("%s · %s", p.Name, tag)
-							}
-							fg := pal.muted
-							if active {
-								fg = pal.text
-							}
-							ui.Text(c, lbl).FontSize(12).Bold().TextColor(fg)
-						})
+				cur := selectable[0]
+				if hasPeer {
+					cur = peer
+				}
+				trigger := ui.Row(c.Key("ft-peer-trigger")).
+					MaxWidth(280).Padding(5, 11).Radius(8).Gap(7).AlignItems(ui.Center).
+					Background(pal.cardBg).Border(1, pal.border)
+				if a.peerPickerOpen {
+					trigger.Background(pal.soft).Border(1, pal.primary.Alpha(0.55))
+				} else if trigger.Hovered() {
+					trigger.Background(pal.soft)
+				}
+				if trigger.Clicked() {
+					a.peerPickerOpen = !a.peerPickerOpen
+				}
+				trigger.Children(func() {
+					ui.Box(c).Width(7).Height(7).Radius(4).Background(peerDotColor(cur, pal)).Shrink(0)
+					lbl := cur.Name
+					if tag, _ := peerSpeedTag(cur, a.pingResults[cur.Name], pal); tag != "" && tag != cur.OS {
+						lbl = fmt.Sprintf("%s · %s", cur.Name, tag)
 					}
+					ui.Text(c, lbl).FontSize(12).Bold().TextColor(pal.text).SingleLine().MaxLines(1).Grow(1).MinWidth(0)
+					if len(selectable) > 1 {
+						ui.Textf(c, "%d", len(selectable)).FontSize(10.5).FontFeatures("tnum").TextColor(pal.muted).Shrink(0)
+					}
+					ui.Icon(c, iconChevronDown).Width(13).Height(13).TextColor(pal.muted).Shrink(0)
+				})
+
+				ui.Popover(c.Key("ft-peer-popover"), trigger, &a.peerPickerOpen, func() {
+					ui.Column(c).Width(276).MaxHeight(300).Padding(6).Radius(10).
+						Background(pal.mainBg).Border(1, pal.border).
+						Children(func() {
+							ui.Scroll(c.Key("ft-peer-pop-scroll")).FillWidth().MaxHeight(288).Children(func() {
+								ui.Column(c).FillWidth().Gap(2).Children(func() {
+									for _, p := range selectable {
+										p := p
+										active := p.Name == cur.Name
+										row := ui.Row(c.Key("ft-pop-"+p.Name)).FillWidth().Padding(7, 9).Radius(7).Gap(8).AlignItems(ui.Center)
+										if active {
+											row.Background(pal.soft)
+										} else if row.Hovered() {
+											row.Background(pal.cardBg)
+										}
+										if row.Clicked() {
+											a.selected = p.Name
+											a.peerPickerOpen = false
+										}
+										row.Children(func() {
+											ui.Box(c).Width(7).Height(7).Radius(4).Background(peerDotColor(p, pal)).Shrink(0)
+											ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+												ui.Text(c, p.Name).FontSize(12.5).Bold().TextColor(pal.text).SingleLine().MaxLines(1)
+												badge, _ := peerBadge(p, pal)
+												sub := badge
+												if tag, _ := peerSpeedTag(p, a.pingResults[p.Name], pal); tag != "" && tag != p.OS {
+													sub = tag + " · " + badge
+												}
+												ui.Text(c, sub).FontSize(10.5).TextColor(pal.muted).SingleLine().MaxLines(1)
+											})
+											if active {
+												ui.Box(c).Width(6).Height(6).Radius(3).Background(pal.primary).Shrink(0)
+											}
+										})
+									}
+								})
+							})
+						})
 				})
 			} else {
-				ui.Text(c, i18n.T("files.no_online")).FontSize(12).TextColor(pal.muted)
+				ui.Text(c, i18n.T("files.no_online")).FontSize(12).TextColor(pal.muted).SingleLine()
 			}
 
 			ui.Spacer(c)

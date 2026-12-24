@@ -340,7 +340,7 @@ func (a *desktopApp) renderIconButton(c *ui.Context, key string, ic *ui.SVG, tip
 }
 
 func (a *desktopApp) renderPillButton(c *ui.Context, key string, ic *ui.SVG, label string, primary, disabled bool, pal brandPalette, onClick func()) {
-	btn := ui.Row(c.Key(key)).Padding(7, 13).Radius(8).Gap(6).AlignItems(ui.Center)
+	btn := ui.Row(c.Key(key)).Padding(7, 13).Radius(8).Gap(6).AlignItems(ui.Center).Shrink(0)
 	fg := pal.text
 	icCol := pal.primary
 	if primary {
@@ -364,8 +364,8 @@ func (a *desktopApp) renderPillButton(c *ui.Context, key string, ic *ui.SVG, lab
 		onClick()
 	}
 	btn.Children(func() {
-		ui.Icon(c, ic).Width(14).Height(14).TextColor(icCol)
-		ui.Text(c, label).FontSize(12).Bold().TextColor(fg)
+		ui.Icon(c, ic).Width(14).Height(14).TextColor(icCol).Shrink(0)
+		ui.Text(c, label).FontSize(12).Bold().TextColor(fg).SingleLine()
 	})
 }
 

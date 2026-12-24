@@ -44,7 +44,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.14.1"
+var version = "0.14.2"
 
 const (
 	paneClipboard = "clipboard"
@@ -205,6 +205,7 @@ type desktopApp struct {
 	pingResults      map[string]pingState
 	pingingAll       bool
 	selected         string
+	peerPickerOpen   bool
 	history          []events.Event
 	unreadFiles      int
 	filesFilter      string
