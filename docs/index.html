@@ -302,10 +302,6 @@
       padding: 6px 16px;
     }
 
-    .os-seg button {
-      padding: 6px 12px !important;
-    }
-
     /* Native macOS / Windows 11 adaptive window frame */
     .window-frame {
       position: relative;
@@ -749,11 +745,6 @@
             <button type="button" role="tab" aria-selected="false" data-tab="files" data-i18n="tab_files">文件快传</button>
             <button type="button" role="tab" aria-selected="false" data-tab="netcheck" data-i18n="tab_netcheck">网络体检</button>
           </div>
-          <div class="seg os-seg" id="seg-os" role="group" aria-label="Preview OS frame">
-            <span class="seg-thumb" aria-hidden="true"></span>
-            <button type="button" data-os="mac" aria-pressed="true">macOS</button>
-            <button type="button" data-os="win" aria-pressed="false">Windows</button>
-          </div>
         </div>
 
         <div class="window-frame hero-anim hero-d4" id="window-frame">
@@ -1010,21 +1001,10 @@
       document.getElementById("dl-win").href = winURL;
     }
 
-    function setPreviewOS(os) {
-      const frame = document.getElementById("window-frame");
-      frame.classList.toggle("os-windows", os === "win");
-      document.querySelectorAll("#seg-os button").forEach((b) => {
-        b.setAttribute("aria-pressed", b.getAttribute("data-os") === os);
-      });
-      syncSegThumb(document.getElementById("seg-os"));
-    }
+    document.getElementById("window-frame").classList.toggle("os-windows", isWin);
 
     document.getElementById("lang-zh").addEventListener("click", () => applyLang("zh"));
     document.getElementById("lang-en").addEventListener("click", () => applyLang("en"));
-
-    document.querySelectorAll("#seg-os button").forEach((btn) => {
-      btn.addEventListener("click", () => setPreviewOS(btn.getAttribute("data-os")));
-    });
 
     // Interactive product tabs with sliding thumb
     document.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -1094,7 +1074,6 @@
       })
       .catch(() => {});
 
-    setPreviewOS(isWin ? "win" : "mac");
     applyLang(currentLang);
     window.addEventListener("load", syncAllThumbs);
   </script>
