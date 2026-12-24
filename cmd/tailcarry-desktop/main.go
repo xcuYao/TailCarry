@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -43,7 +44,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.14.0"
+var version = "0.14.1"
 
 const (
 	paneClipboard = "clipboard"
@@ -195,6 +196,11 @@ type desktopApp struct {
 	dnsQueryResult    *tsclient.DNSQueryResult
 	self             tsclient.Peer
 	tsErr            string
+	tsHealth         tsclient.HealthStatus
+	tsHealthChecked  bool
+	tsReady          atomic.Bool
+	tsStarted        bool
+	dismissedWarn    string
 	peers            []peerItem
 	pingResults      map[string]pingState
 	pingingAll       bool
@@ -334,30 +340,14 @@ func main() {
 	ts, err := tsclient.NewCLI()
 	if err != nil {
 		app.tsErr = err.Error()
+		app.tsHealth = tsclient.HealthStatus{
+			Kind:     tsclient.HealthNotInstalled,
+			RawError: err.Error(),
+		}
+		app.tsHealthChecked = true
 		app.statusText = i18n.Tf("status.ts_not_found", err.Error())
 	} else {
-		app.ts = ts
-		app.clipSync = clipboard.NewSyncer(clipboard.Options{
-			TS:     ts,
-			Pusher: app.snd,
-			Config: savedCfg.Clipboard,
-			OnEvent: func(ev clipboard.SyncEvent) {
-				mygo.RunOnMain(func() {
-					app.onClipboardEvent(ev)
-				})
-			},
-		})
-		app.peerSrv = &peerapi.Server{
-			TS:        ts,
-			Store:     st,
-			Events:    evLog,
-			Clipboard: app.clipSync,
-			Allow:     peerapi.ParseAllowList(*allowFlag),
-			Version:   version,
-		}
-		go func() {
-			_ = app.peerSrv.ListenAndServe(ctx, *portFlag)
-		}()
+		app.initTailscaleServices(ts, false)
 	}
 
 	mygo.App.OnSecondInstance(func(_ []string, _ string) {
@@ -406,6 +396,38 @@ func (a *desktopApp) syncAppearance(dark bool) {
 	_ = mygo.App.Dock.SetIcon(appDockIconPNG)
 }
 
+func (a *desktopApp) initTailscaleServices(ts tsclient.Client, startClip bool) {
+	if a.ts != nil || ts == nil {
+		return
+	}
+	a.ts = ts
+	a.clipSync = clipboard.NewSyncer(clipboard.Options{
+		TS:     ts,
+		Pusher: a.snd,
+		Config: a.clipCfg,
+		OnEvent: func(ev clipboard.SyncEvent) {
+			mygo.RunOnMain(func() {
+				a.onClipboardEvent(ev)
+			})
+		},
+	})
+	a.peerSrv = &peerapi.Server{
+		TS:        ts,
+		Store:     a.store,
+		Events:    a.evLog,
+		Clipboard: a.clipSync,
+		Allow:     peerapi.ParseAllowList(a.allow),
+		Version:   version,
+	}
+	go func() {
+		_ = a.peerSrv.ListenAndServe(a.ctx, a.port)
+	}()
+	if startClip && !a.tsStarted {
+		a.tsStarted = true
+		a.clipSync.Start(a.ctx)
+	}
+}
+
 func (a *desktopApp) onReady() {
 	_ = mygo.App.Dock.SetIcon(appDockIconPNG)
 	a.win = mygo.NewWindow(mygo.WindowOptions{
@@ -428,7 +450,8 @@ func (a *desktopApp) onReady() {
 	if a.showTray {
 		a.setupTray()
 	}
-	if a.clipSync != nil {
+	if a.clipSync != nil && !a.tsStarted {
+		a.tsStarted = true
 		a.clipSync.Start(a.ctx)
 	}
 	a.startEventWatcher()
@@ -638,22 +661,21 @@ func (a *desktopApp) onEvent(ev events.Event) {
 
 func (a *desktopApp) periodicRefresh() {
 	a.refreshPeersAsync()
-	ticker := time.NewTicker(25 * time.Second)
-	defer ticker.Stop()
 	for {
+		wait := 25 * time.Second
+		if !a.tsReady.Load() {
+			wait = 5 * time.Second
+		}
 		select {
 		case <-a.ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(wait):
 			a.refreshPeersAsync()
 		}
 	}
 }
 
 func (a *desktopApp) refreshPeersAsync() {
-	if a.ts == nil {
-		return
-	}
 	mygo.RunOnMain(func() {
 		a.refreshing = true
 		a.invalidate()
@@ -661,7 +683,49 @@ func (a *desktopApp) refreshPeersAsync() {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
 		defer cancel()
-		self, err := a.ts.Self(ctx)
+
+		var (
+			cli    tsclient.Client = a.ts
+			newCLI tsclient.Client
+			health tsclient.HealthStatus
+		)
+		if cli == nil {
+			if c, err := tsclient.NewCLI(); err == nil {
+				cli = c
+				newCLI = c
+				health = c.Health(ctx)
+			} else {
+				health = tsclient.HealthStatus{
+					Kind:     tsclient.HealthNotInstalled,
+					RawError: err.Error(),
+				}
+			}
+		} else {
+			health = cli.Health(ctx)
+		}
+
+		if !health.Ready() {
+			mygo.RunOnMain(func() {
+				if newCLI != nil {
+					a.initTailscaleServices(newCLI, true)
+				}
+				a.refreshing = false
+				a.tsHealth = health
+				a.tsHealthChecked = true
+				a.tsReady.Store(false)
+				a.tsErr = health.RawError
+				a.peers = nil
+				if health.RawError != "" {
+					a.statusText = i18n.Tf("status.ts_not_ready", singleLineSummary(health.RawError, 60))
+				} else {
+					a.statusText = i18n.T("sidebar.ts_not_ready")
+				}
+				a.invalidate()
+			})
+			return
+		}
+
+		self, err := cli.Self(ctx)
 		if err != nil {
 			mygo.RunOnMain(func() {
 				a.refreshing = false
@@ -671,7 +735,7 @@ func (a *desktopApp) refreshPeersAsync() {
 			})
 			return
 		}
-		peers, err := a.ts.Peers(ctx)
+		peers, err := cli.Peers(ctx)
 		if err != nil {
 			mygo.RunOnMain(func() {
 				a.refreshing = false
@@ -710,14 +774,21 @@ func (a *desktopApp) refreshPeersAsync() {
 		})
 
 		mygo.RunOnMain(func() {
+			if newCLI != nil {
+				a.initTailscaleServices(newCLI, true)
+			}
+			wasNotReady := !a.tsReady.Load()
 			a.refreshing = false
+			a.tsHealth = health
+			a.tsHealthChecked = true
+			a.tsReady.Store(true)
 			a.tsErr = ""
 			a.self = self
 			a.peers = items
 			if a.selected == "" && len(items) > 0 {
 				a.selected = items[0].Name
 			}
-			if a.statusText == "" || a.statusText == i18n.T("status.connecting_ts") || strings.HasPrefix(a.statusText, "Tailscale ") || strings.HasPrefix(a.statusText, "正在连接") {
+			if wasNotReady || a.statusText == "" || a.statusText == i18n.T("status.connecting_ts") || strings.HasPrefix(a.statusText, "Tailscale ") || strings.HasPrefix(a.statusText, "正在连接") {
 				a.statusText = i18n.Tf("status.ready_port", a.port)
 			}
 			a.invalidate()
@@ -969,13 +1040,16 @@ func (a *desktopApp) view(c *ui.Context) {
 						}
 					})
 					selfLine := i18n.T("sidebar.connecting")
-					if a.tsErr != "" {
+					selfCol := pal.muted
+					if a.tsHealthChecked && !a.tsHealth.Ready() {
+						selfLine, selfCol = a.tsGuardSidebarStatus(pal)
+					} else if a.tsErr != "" {
 						selfLine = i18n.T("sidebar.ts_not_ready")
 					} else if a.self.Name != "" {
 						ip, _ := a.self.PrimaryIP()
 						selfLine = fmt.Sprintf("%s · %s", a.self.Name, ip)
 					}
-					selfTxt := ui.Text(c.Key("self-line"), selfLine).FontSize(10).TextColor(pal.muted).SingleLine().MaxLines(1).Selectable()
+					selfTxt := ui.Text(c.Key("self-line"), selfLine).FontSize(10).TextColor(selfCol).SingleLine().MaxLines(1).Selectable()
 					a.attachSelectCopyMenu(selfTxt, selfLine, nil)
 				})
 			})
@@ -1062,6 +1136,8 @@ func (a *desktopApp) view(c *ui.Context) {
 							})
 						})
 					}
+				} else if a.tsHealthChecked && !a.tsHealth.Ready() {
+					ui.Text(c, i18n.T("tsguard.wait_ready")).FontSize(11).TextColor(pal.muted)
 				} else if onlineCount > 0 {
 					ui.Text(c, i18n.Tf("sidebar.online_no_app", onlineCount)).FontSize(11).TextColor(pal.warn)
 				} else {
@@ -1071,15 +1147,22 @@ func (a *desktopApp) view(c *ui.Context) {
 		})
 
 		// Right main pane
-		switch a.activePane {
-		case paneFiles:
-			a.renderFilesPane(c, pal)
-		case paneTools:
-			a.renderToolsPane(c, pal)
-		case paneSettings:
+		if a.activePane == paneSettings {
 			a.renderSettingsPane(c, pal)
-		default:
-			a.renderClipboardPane(c, pal)
+		} else if a.tsHealthChecked && !a.tsHealth.Ready() {
+			a.renderTailscaleGuardPane(c, pal)
+		} else {
+			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Clip().Background(pal.mainBg).Children(func() {
+				a.renderHealthWarningBanner(c, pal)
+				switch a.activePane {
+				case paneFiles:
+					a.renderFilesPane(c, pal)
+				case paneTools:
+					a.renderToolsPane(c, pal)
+				default:
+					a.renderClipboardPane(c, pal)
+				}
+			})
 		}
 	})
 }

@@ -8,9 +8,17 @@ import (
 
 // Fake is an in-memory Client for tests.
 type Fake struct {
-	SelfPeer  Peer
-	PeerList  []Peer
-	WhoIsErr  error
+	SelfPeer     Peer
+	PeerList     []Peer
+	WhoIsErr     error
+	HealthStatus *HealthStatus
+}
+
+func (f *Fake) Health(context.Context) HealthStatus {
+	if f.HealthStatus != nil {
+		return *f.HealthStatus
+	}
+	return HealthStatus{Kind: HealthReady, BackendState: "Running"}
 }
 
 func (f *Fake) Self(context.Context) (Peer, error) { return f.SelfPeer, nil }

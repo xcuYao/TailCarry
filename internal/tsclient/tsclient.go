@@ -57,6 +57,7 @@ func (p Peer) PrimaryIP() (netip.Addr, bool) {
 
 // Client is the subset of Tailscale functionality tsdrop needs.
 type Client interface {
+	Health(ctx context.Context) HealthStatus
 	Self(ctx context.Context) (Peer, error)
 	Peers(ctx context.Context) ([]Peer, error) // all peers, excluding self
 	WhoIs(ctx context.Context, ip netip.Addr) (Peer, error)
@@ -171,6 +172,9 @@ func (c *CLI) runRaw(ctx context.Context, args ...string) ([]byte, error) {
 
 type statusJSON struct {
 	BackendState string                 `json:"BackendState"`
+	AuthURL      string                 `json:"AuthURL"`
+	HaveNodeKey  bool                   `json:"HaveNodeKey"`
+	Health       []string               `json:"Health"`
 	Self         *peerStatus            `json:"Self"`
 	Peer         map[string]*peerStatus `json:"Peer"`
 	User         map[string]struct {
@@ -184,6 +188,7 @@ type peerStatus struct {
 	OS            string   `json:"OS"`
 	TailscaleIPs  []string `json:"TailscaleIPs"`
 	Online        bool     `json:"Online"`
+	Expired       bool     `json:"Expired"`
 	UserID        int64    `json:"UserID"`
 	Tags          []string `json:"Tags"`
 	CurAddr       string   `json:"CurAddr"`
