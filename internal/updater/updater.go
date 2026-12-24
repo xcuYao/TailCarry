@@ -206,7 +206,9 @@ func CleanupOld() {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	_ = os.Remove(exe + ".old")
+	if err := os.Remove(exe + ".old"); err == nil {
+		notifyShellIconChanged(exe)
+	}
 }
 
 func swapExecutable(exe, newPath string) error {

@@ -42,7 +42,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.13.1"
+var version = "0.13.2"
 
 const (
 	paneClipboard = "clipboard"
@@ -260,6 +260,11 @@ func main() {
 	allowFlag := flag.String("allow", "", "comma-separated allowlist of peer names, tags, logins, or IPs")
 	flag.Parse()
 
+	mygo.App.SetName("TailCarry")
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
 	savedCfg, _ := config.Load()
 	chosenInbox := *inboxFlag
 	customInbox := false
@@ -351,7 +356,9 @@ func main() {
 		}()
 	}
 
-	mygo.App.SetName("TailCarry")
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		app.showWindow()
+	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows {
 			app.showWindow()
