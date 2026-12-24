@@ -183,6 +183,7 @@ func Apply(ctx context.Context, rel *Release, progress func(downloaded, total in
 		return fmt.Errorf("replace executable: %w", err)
 	}
 	tmpPath = "" // moved into place
+	notifyShellIconChanged(exe)
 
 	// On macOS, if running inside a .app bundle, refresh the ad-hoc signature
 	// and update Info.plist version if possible, then relaunch the bundle.
