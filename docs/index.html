@@ -394,11 +394,11 @@
       display: flex;
     }
 
-    /* Exact 1920 x 1256 screenshot ratio — zero edge cropping */
+    /* Exact 1920 x 1192 screenshot ratio — zero edge cropping */
     .stage-viewport {
       position: relative;
       width: 100%;
-      aspect-ratio: 1920 / 1256;
+      aspect-ratio: 1920 / 1192;
       background: var(--surface);
       cursor: zoom-in;
     }
@@ -765,9 +765,9 @@
             </div>
           </div>
           <div class="stage-viewport" id="stage-viewport">
-            <img class="stage-img active" data-panel="clipboard" src="./assets/screenshot-clipboard.png" alt="TailCarry Clipboard Sync" />
-            <img class="stage-img" data-panel="files" src="./assets/screenshot-files.png" alt="TailCarry File Transfer" />
-            <img class="stage-img" data-panel="netcheck" src="./assets/screenshot-netcheck.png" alt="TailCarry Network Check 3D Globe" />
+            <img class="stage-img active" data-panel="clipboard" data-shot="clipboard" src="./assets/screenshot-clipboard.png" alt="TailCarry Clipboard Sync" />
+            <img class="stage-img" data-panel="files" data-shot="files" src="./assets/screenshot-files.png" alt="TailCarry File Transfer" />
+            <img class="stage-img" data-panel="netcheck" data-shot="netcheck" src="./assets/screenshot-netcheck.png" alt="TailCarry Network Check 3D Globe" />
           </div>
         </div>
       </div>
@@ -784,8 +784,8 @@
             <li data-i18n="f1_b3">支持自动同步与手动推送切换、单条置顶以及耗时悬停查看</li>
           </ul>
         </div>
-        <div class="feature-media" data-zoom="./assets/screenshot-clipboard.png">
-          <img src="./assets/screenshot-clipboard.png" alt="Clipboard sync preview" loading="lazy" />
+        <div class="feature-media" data-zoom="./assets/screenshot-clipboard.png" data-shot-zoom="clipboard">
+          <img data-shot="clipboard" src="./assets/screenshot-clipboard.png" alt="Clipboard sync preview" loading="lazy" />
         </div>
       </article>
 
@@ -799,8 +799,8 @@
             <li data-i18n="f2_b3">基于 Tailscale WhoIs 身份鉴权，仅允许同网设备连接</li>
           </ul>
         </div>
-        <div class="feature-media" data-zoom="./assets/screenshot-files.png">
-          <img src="./assets/screenshot-files.png" alt="Direct file transfer preview" loading="lazy" />
+        <div class="feature-media" data-zoom="./assets/screenshot-files.png" data-shot-zoom="files">
+          <img data-shot="files" src="./assets/screenshot-files.png" alt="Direct file transfer preview" loading="lazy" />
         </div>
       </article>
 
@@ -814,8 +814,8 @@
             <li data-i18n="f3_b3">集成 Tailscale Serve 共享、Exit Node 出口切换与 DNS 诊断</li>
           </ul>
         </div>
-        <div class="feature-media" data-zoom="./assets/screenshot-netcheck.png">
-          <img src="./assets/screenshot-netcheck.png" alt="Tailscale network check 3D globe preview" loading="lazy" />
+        <div class="feature-media" data-zoom="./assets/screenshot-netcheck.png" data-shot-zoom="netcheck">
+          <img data-shot="netcheck" src="./assets/screenshot-netcheck.png" alt="Tailscale network check 3D globe preview" loading="lazy" />
         </div>
       </article>
     </section>
@@ -977,6 +977,15 @@
         const key = el.getAttribute("data-i18n");
         if (dict[key]) el.textContent = dict[key];
       });
+      const suffix = lang === "en" ? "-en.png" : ".png";
+      document.querySelectorAll("img[data-shot]").forEach((img) => {
+        const name = img.getAttribute("data-shot");
+        img.src = "./assets/screenshot-" + name + suffix;
+      });
+      document.querySelectorAll("[data-shot-zoom]").forEach((el) => {
+        const name = el.getAttribute("data-shot-zoom");
+        el.setAttribute("data-zoom", "./assets/screenshot-" + name + suffix);
+      });
       updateDownloadButtons();
       requestAnimationFrame(syncAllThumbs);
     }
@@ -1069,7 +1078,16 @@
             if (a.name === "tailcarry-desktop-macos-arm64.dmg") macURL = a.browser_download_url;
             if (a.name === "tailcarry-desktop-windows-amd64.exe") winURL = a.browser_download_url;
           }
-          updateDownloadButtons();
+          const suffix = lang === "en" ? "-en.png" : ".png";
+      document.querySelectorAll("img[data-shot]").forEach((img) => {
+        const name = img.getAttribute("data-shot");
+        img.src = "./assets/screenshot-" + name + suffix;
+      });
+      document.querySelectorAll("[data-shot-zoom]").forEach((el) => {
+        const name = el.getAttribute("data-shot-zoom");
+        el.setAttribute("data-zoom", "./assets/screenshot-" + name + suffix);
+      });
+      updateDownloadButtons();
         }
       })
       .catch(() => {});
