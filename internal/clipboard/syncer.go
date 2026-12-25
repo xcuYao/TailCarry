@@ -66,9 +66,11 @@ type Syncer struct {
 	watchCancel     context.CancelFunc
 	fanoutCancel    context.CancelFunc
 
-	peerMu      sync.Mutex
-	cachedPeers []tsclient.Peer
-	peersAt     time.Time
+	peerMu        sync.Mutex
+	cachedPeers   []tsclient.Peer
+	peersAt       time.Time
+	hasReadyPeers bool
+	readyPeers    []tsclient.Peer
 }
 
 // Options configures a new Syncer.
@@ -623,11 +625,27 @@ func (s *Syncer) resolveSelfName(ctx context.Context) string {
 	return ""
 }
 
-func (s *Syncer) onlinePeers(ctx context.Context) []tsclient.Peer {
-	if s.ts == nil {
-		return nil
-	}
+// SetReadyPeers supplies the probed list of peers that are actually running
+// TailCarry. Once set, clipboard fanout targets only these peers instead of
+// every online machine in the tailnet (avoiding 5s/15s firewall timeouts on
+// NAS/VPS nodes that don't run TailCarry).
+func (s *Syncer) SetReadyPeers(peers []tsclient.Peer) {
+	cp := make([]tsclient.Peer, len(peers))
+	copy(cp, peers)
 	s.peerMu.Lock()
+	s.hasReadyPeers = true
+	s.readyPeers = cp
+	s.peerMu.Unlock()
+}
+
+func (s *Syncer) onlinePeers(ctx context.Context) []tsclient.Peer {
+	s.peerMu.Lock()
+	if s.hasReadyPeers {
+		out := make([]tsclient.Peer, len(s.readyPeers))
+		copy(out, s.readyPeers)
+		s.peerMu.Unlock()
+		return out
+	}
 	if time.Since(s.peersAt) < peerCacheTTL && s.cachedPeers != nil {
 		out := make([]tsclient.Peer, len(s.cachedPeers))
 		copy(out, s.cachedPeers)
@@ -635,6 +653,10 @@ func (s *Syncer) onlinePeers(ctx context.Context) []tsclient.Peer {
 		return out
 	}
 	s.peerMu.Unlock()
+
+	if s.ts == nil {
+		return nil
+	}
 
 	tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -679,11 +701,11 @@ func (s *Syncer) fanoutTimed(ctx context.Context, p Payload) (PushResult, int64,
 		timeout = 15 * time.Second
 	}
 
-	pushStart := time.Now()
 	var (
-		wg     sync.WaitGroup
-		mu     sync.Mutex
-		result PushResult
+		wg            sync.WaitGroup
+		mu            sync.Mutex
+		result        PushResult
+		maxSuccessRTT int64
 	)
 	for _, peer := range peers {
 		wg.Add(1)
@@ -691,19 +713,27 @@ func (s *Syncer) fanoutTimed(ctx context.Context, p Payload) (PushResult, int64,
 			defer wg.Done()
 			pctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
+			peerStart := time.Now()
 			if err := s.pusher.PushClipboard(pctx, target, p); err != nil {
 				mu.Lock()
 				result.FailedCount++
 				mu.Unlock()
 				return
 			}
+			rtt := time.Since(peerStart).Milliseconds()
+			if rtt < 1 {
+				rtt = 1
+			}
 			mu.Lock()
 			result.SentPeers = append(result.SentPeers, target.Name)
+			if rtt > maxSuccessRTT {
+				maxSuccessRTT = rtt
+			}
 			mu.Unlock()
 		}(peer)
 	}
 	wg.Wait()
-	return result, peersMs, time.Since(pushStart).Milliseconds()
+	return result, peersMs, maxSuccessRTT
 }
 
 // idRing is a bounded FIFO set of recently seen event IDs.

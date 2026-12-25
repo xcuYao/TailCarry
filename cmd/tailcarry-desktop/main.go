@@ -44,7 +44,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.14.2"
+var version = "0.14.3"
 
 const (
 	paneClipboard = "clipboard"
@@ -716,6 +716,9 @@ func (a *desktopApp) refreshPeersAsync() {
 				a.tsReady.Store(false)
 				a.tsErr = health.RawError
 				a.peers = nil
+				if a.clipSync != nil {
+					a.clipSync.SetReadyPeers(nil)
+				}
 				if health.RawError != "" {
 					a.statusText = i18n.Tf("status.ts_not_ready", singleLineSummary(health.RawError, 60))
 				} else {
@@ -786,6 +789,15 @@ func (a *desktopApp) refreshPeersAsync() {
 			a.tsErr = ""
 			a.self = self
 			a.peers = items
+			if a.clipSync != nil {
+				var ready []tsclient.Peer
+				for _, p := range items {
+					if p.Ready {
+						ready = append(ready, p.Peer)
+					}
+				}
+				a.clipSync.SetReadyPeers(ready)
+			}
 			if a.selected == "" && len(items) > 0 {
 				a.selected = items[0].Name
 			}

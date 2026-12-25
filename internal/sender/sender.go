@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -40,8 +41,19 @@ func New(port int) *Client {
 		port = peerapi.DefaultPort
 	}
 	return &Client{
-		Port:       port,
-		HTTPClient: &http.Client{},
+		Port: port,
+		HTTPClient: &http.Client{
+			Transport: &http.Transport{
+				Proxy: nil, // Tailscale 100.x peers must never route through an HTTP proxy.
+				DialContext: (&net.Dialer{
+					Timeout:   2 * time.Second,
+					KeepAlive: 30 * time.Second,
+				}).DialContext,
+				MaxIdleConns:        16,
+				IdleConnTimeout:     60 * time.Second,
+				TLSHandshakeTimeout: 5 * time.Second,
+			},
+		},
 	}
 }
 
