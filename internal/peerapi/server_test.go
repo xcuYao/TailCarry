@@ -223,14 +223,10 @@ func TestSameOwnerDefaultAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	makeSrv := func(caller tsclient.Peer, allowAll bool) *httptest.Server {
+	localIPs := []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}
+	makeSrv := func(self, caller tsclient.Peer, allowAll bool) *httptest.Server {
 		fake := &tsclient.Fake{
-			SelfPeer: tsclient.Peer{
-				Name:  "mac",
-				Login: "alice@example.com",
-				IPs:   []netip.Addr{netip.MustParseAddr("100.64.0.10")},
-				Self:  true,
-			},
+			SelfPeer: self,
 			PeerList: []tsclient.Peer{caller},
 		}
 		srv := &peerapi.Server{
@@ -245,33 +241,48 @@ func TestSameOwnerDefaultAuth(t *testing.T) {
 		return httptest.NewServer(srv.Handler())
 	}
 
-	localIPs := []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}
+	selfPersonal := tsclient.Peer{Name: "nec", DNSName: "nec.tailc9246.ts.net", Login: "alice@example.com", IPs: []netip.Addr{netip.MustParseAddr("100.64.0.10")}, Self: true}
+	selfTagged := tsclient.Peer{Name: "mac", DNSName: "mac.tailc9246.ts.net", Login: "tagged-devices", Tags: []string{"tag:home"}, IPs: []netip.Addr{netip.MustParseAddr("100.64.0.11")}, Self: true}
 
 	// 1. Same owner untagged -> 200
-	s1 := makeSrv(tsclient.Peer{Name: "my-win", Login: "alice@example.com", IPs: localIPs}, false)
+	s1 := makeSrv(selfPersonal, tsclient.Peer{Name: "my-win", DNSName: "my-win.tailc9246.ts.net", Login: "alice@example.com", IPs: localIPs}, false)
 	defer s1.Close()
 	if resp, err := s1.Client().Get(s1.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("same-owner peer: err=%v status=%v, want 200", err, resp)
 	}
 
-	// 2. Different owner (shared device) -> 403 by default
-	s2 := makeSrv(tsclient.Peer{Name: "friend-mac", Login: "bob@example.com", IPs: localIPs}, false)
+	// 2. Same tailnet tagged peer (e.g. Mac with tag:home -> personal Windows) -> 200
+	s2 := makeSrv(selfPersonal, tsclient.Peer{Name: "mac", DNSName: "mac.tailc9246.ts.net", Login: "tagged-devices", Tags: []string{"tag:home"}, IPs: localIPs}, false)
 	defer s2.Close()
-	if resp, err := s2.Client().Get(s2.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusForbidden {
+	if resp, err := s2.Client().Get(s2.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("same-tailnet tagged peer: err=%v status=%v, want 200", err, resp)
+	}
+
+	// 3. Personal Windows -> tagged Mac (same tailnet) -> 200
+	s3 := makeSrv(selfTagged, tsclient.Peer{Name: "nec", DNSName: "nec.tailc9246.ts.net", Login: "alice@example.com", IPs: localIPs}, false)
+	defer s3.Close()
+	if resp, err := s3.Client().Get(s3.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("personal -> same-tailnet tagged self: err=%v status=%v, want 200", err, resp)
+	}
+
+	// 4. External shared device (different account & different tailnet) -> 403 by default
+	s4 := makeSrv(selfPersonal, tsclient.Peer{Name: "friend-mac", DNSName: "friend-mac.tail99999.ts.net", Login: "bob@example.com", IPs: localIPs}, false)
+	defer s4.Close()
+	if resp, err := s4.Client().Get(s4.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("shared peer default: err=%v status=%v, want 403", err, resp)
 	}
 
-	// 3. Tagged server -> 403 by default
-	s3 := makeSrv(tsclient.Peer{Name: "vps", Login: "tagged-devices", Tags: []string{"tag:server"}, IPs: localIPs}, false)
-	defer s3.Close()
-	if resp, err := s3.Client().Get(s3.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("tagged peer default: err=%v status=%v, want 403", err, resp)
+	// 5. External shared tagged device (different tailnet) -> 403 by default
+	s5 := makeSrv(selfTagged, tsclient.Peer{Name: "ext-srv", DNSName: "ext-srv.tail99999.ts.net", Login: "tagged-devices", Tags: []string{"tag:server"}, IPs: localIPs}, false)
+	defer s5.Close()
+	if resp, err := s5.Client().Get(s5.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("external tagged peer default: err=%v status=%v, want 403", err, resp)
 	}
 
-	// 4. AllowAllTailnet=true -> shared & tagged allowed (200)
-	s4 := makeSrv(tsclient.Peer{Name: "friend-mac", Login: "bob@example.com", IPs: localIPs}, true)
-	defer s4.Close()
-	if resp, err := s4.Client().Get(s4.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusOK {
+	// 6. AllowAllTailnet=true -> external shared peer allowed (200)
+	s6 := makeSrv(selfPersonal, tsclient.Peer{Name: "friend-mac", DNSName: "friend-mac.tail99999.ts.net", Login: "bob@example.com", IPs: localIPs}, true)
+	defer s6.Close()
+	if resp, err := s6.Client().Get(s6.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("shared peer with AllowAllTailnet: err=%v status=%v, want 200", err, resp)
 	}
 }

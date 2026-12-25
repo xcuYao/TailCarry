@@ -44,7 +44,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.14.5"
+var version = "0.14.6"
 
 const (
 	paneClipboard = "clipboard"
@@ -587,13 +587,7 @@ func (a *desktopApp) isTrustedForClipboard(p tsclient.Peer) bool {
 	if a.allowAllTailnet || strings.TrimSpace(a.allow) != "" {
 		return true
 	}
-	if len(p.Tags) > 0 {
-		return false
-	}
-	if a.self.Login != "" && !strings.EqualFold(p.Login, a.self.Login) {
-		return false
-	}
-	return true
+	return peerapi.IsDefaultTrustedPeer(a.self, p)
 }
 
 func (a *desktopApp) syncClipboardReadyPeers() {

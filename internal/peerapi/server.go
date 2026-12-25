@@ -57,13 +57,13 @@ type Server struct {
 	// Defaults to tsclient.IsTailscaleAddr; tests override it.
 	TrustAddr func(netip.Addr) bool
 
-	mu          sync.RWMutex
-	selfLogin   string
-	selfLoginAt time.Time
+	mu        sync.RWMutex
+	selfPeer  tsclient.Peer
+	selfAt    time.Time
 }
 
-// SetAllowAllTailnet atomically toggles whether shared/tagged tailnet peers are allowed
-// when no explicit AllowList is configured.
+// SetAllowAllTailnet atomically toggles whether shared/other-account tailnet peers
+// are allowed when no explicit AllowList is configured.
 func (s *Server) SetAllowAllTailnet(allow bool) {
 	s.mu.Lock()
 	s.AllowAllTailnet = allow
@@ -77,22 +77,56 @@ func (s *Server) allowAllTailnet() bool {
 	return v
 }
 
-func (s *Server) cachedSelfLogin(ctx context.Context) (string, error) {
+func (s *Server) cachedSelf(ctx context.Context) (tsclient.Peer, error) {
 	s.mu.RLock()
-	login, at := s.selfLogin, s.selfLoginAt
+	self, at := s.selfPeer, s.selfAt
 	s.mu.RUnlock()
 	if !at.IsZero() && time.Since(at) < 60*time.Second {
-		return login, nil
+		return self, nil
 	}
-	self, err := s.TS.Self(ctx)
+	fresh, err := s.TS.Self(ctx)
 	if err != nil {
-		return "", err
+		return tsclient.Peer{}, err
 	}
 	s.mu.Lock()
-	s.selfLogin = self.Login
-	s.selfLoginAt = time.Now()
+	s.selfPeer = fresh
+	s.selfAt = time.Now()
 	s.mu.Unlock()
-	return self.Login, nil
+	return fresh, nil
+}
+
+func dnsSuffix(dnsName string) string {
+	dnsName = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(dnsName)), ".")
+	if i := strings.IndexByte(dnsName, '.'); i >= 0 && i+1 < len(dnsName) {
+		return dnsName[i+1:]
+	}
+	return ""
+}
+
+// IsDefaultTrustedPeer reports whether peer should be trusted by default when no
+// explicit AllowList is set:
+//   - Allows untagged devices signed into the same Tailscale account.
+//   - Allows tagged devices within the same Tailnet (same MagicDNS suffix),
+//     so personal homelab devices tagged e.g. "tag:home" work seamlessly.
+//   - Blocks devices shared in from other Tailscale accounts / external tailnets.
+func IsDefaultTrustedPeer(self, peer tsclient.Peer) bool {
+	// Same personal account login (neither is tagged-devices).
+	if self.Login != "" && self.Login != "tagged-devices" && len(peer.Tags) == 0 && strings.EqualFold(peer.Login, self.Login) {
+		return true
+	}
+	// Tagged device within the same Tailnet (e.g. Mac with tag:home <-> Windows personal).
+	if len(self.Tags) > 0 || len(peer.Tags) > 0 {
+		s1, s2 := dnsSuffix(self.DNSName), dnsSuffix(peer.DNSName)
+		if s1 != "" && s1 == s2 {
+			return true
+		}
+		return false
+	}
+	// Fallback for minimal test fakes with no login/DNS metadata.
+	if self.Login == "" && self.DNSName == "" {
+		return true
+	}
+	return false
 }
 
 // SetInbox atomically switches the active Store and Events log at runtime.
@@ -159,19 +193,14 @@ func (s *Server) auth(next http.Handler) http.Handler {
 				return
 			}
 		} else if !s.allowAllTailnet() {
-			if len(peer.Tags) > 0 {
-				s.logf("refused %s (%s): tagged device blocked by default same-owner policy", peer.Name, ap.Addr())
-				writeErr(w, http.StatusForbidden, "tagged devices are not allowed by default")
-				return
-			}
-			selfLogin, err := s.cachedSelfLogin(context.WithoutCancel(r.Context()))
+			self, err := s.cachedSelf(context.WithoutCancel(r.Context()))
 			if err != nil {
 				s.logf("refused %s (%s): self identity unavailable: %v", peer.Name, ap.Addr(), err)
 				writeErr(w, http.StatusForbidden, "unable to verify device owner")
 				return
 			}
-			if selfLogin != "" && !strings.EqualFold(peer.Login, selfLogin) {
-				s.logf("refused %s (%s): different owner (%s != %s)", peer.Name, ap.Addr(), peer.Login, selfLogin)
+			if !IsDefaultTrustedPeer(self, peer) {
+				s.logf("refused %s (%s): untrusted peer (login=%q tags=%v dns=%q)", peer.Name, ap.Addr(), peer.Login, peer.Tags, peer.DNSName)
 				writeErr(w, http.StatusForbidden, "shared devices from other accounts are not allowed by default")
 				return
 			}
