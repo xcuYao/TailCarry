@@ -157,6 +157,18 @@ func (a *desktopApp) renderSettingsPane(c *ui.Context, pal brandPalette) {
 				// Card 1.8: Clipboard sync settings
 				a.renderClipboardSettingsCard(c, pal)
 
+				// Card 1.9: Peer trust policy (same-owner default)
+				ui.Row(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).AlignItems(ui.Center).Gap(14).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, i18n.T("cfg.trust_title")).FontSize(14).Bold().TextColor(pal.text)
+						ui.Text(c, i18n.T("cfg.trust_desc")).FontSize(12).TextColor(pal.muted).Wrap()
+					})
+					allowAll := a.allowAllTailnet
+					if ui.Switch(c.Key("cfg-allow-all-tailnet"), &allowAll).Changed() {
+						a.setAllowAllTailnet(allowAll)
+					}
+				})
+
 				// Card 2: Version & Updater
 				ui.Column(c).FillWidth().Padding(16, 18).Radius(14).Border(1, pal.border).Background(pal.cardBg).Gap(12).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {

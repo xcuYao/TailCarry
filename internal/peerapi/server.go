@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,10 +36,9 @@ type Hello struct {
 	OS      string `json:"os"`
 }
 
-// ClipboardHandler handles incoming clipboard pushes and pull queries.
+// ClipboardHandler handles incoming clipboard pushes.
 type ClipboardHandler interface {
 	ReceivePayload(ctx context.Context, peer tsclient.Peer, p clipboard.Payload) error
-	CurrentPayload(ctx context.Context) (clipboard.Payload, error)
 	MaxPayloadBytes() int64
 }
 
@@ -47,16 +47,52 @@ type Server struct {
 	TS        tsclient.Client
 	Store     *Store
 	Events    *events.Log
-	Clipboard ClipboardHandler
-	Allow     AllowList
-	Version   string
-	Logf      func(format string, args ...any)
+	Clipboard       ClipboardHandler
+	Allow           AllowList
+	AllowAllTailnet bool // When false (default) and Allow is empty, only same-owner untagged peers are allowed.
+	Version         string
+	Logf            func(format string, args ...any)
 
 	// TrustAddr decides whether a remote IP may even be looked up.
 	// Defaults to tsclient.IsTailscaleAddr; tests override it.
 	TrustAddr func(netip.Addr) bool
 
-	mu sync.RWMutex
+	mu          sync.RWMutex
+	selfLogin   string
+	selfLoginAt time.Time
+}
+
+// SetAllowAllTailnet atomically toggles whether shared/tagged tailnet peers are allowed
+// when no explicit AllowList is configured.
+func (s *Server) SetAllowAllTailnet(allow bool) {
+	s.mu.Lock()
+	s.AllowAllTailnet = allow
+	s.mu.Unlock()
+}
+
+func (s *Server) allowAllTailnet() bool {
+	s.mu.RLock()
+	v := s.AllowAllTailnet
+	s.mu.RUnlock()
+	return v
+}
+
+func (s *Server) cachedSelfLogin(ctx context.Context) (string, error) {
+	s.mu.RLock()
+	login, at := s.selfLogin, s.selfLoginAt
+	s.mu.RUnlock()
+	if !at.IsZero() && time.Since(at) < 60*time.Second {
+		return login, nil
+	}
+	self, err := s.TS.Self(ctx)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.selfLogin = self.Login
+	s.selfLoginAt = time.Now()
+	s.mu.Unlock()
+	return self.Login, nil
 }
 
 // SetInbox atomically switches the active Store and Events log at runtime.
@@ -96,7 +132,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hello", s.handleHello)
 	mux.HandleFunc("PUT /api/v1/file", s.handleFile)
 	mux.HandleFunc("POST /api/v1/clipboard", s.handleClipboardPush)
-	mux.HandleFunc("GET /api/v1/clipboard", s.handleClipboardPull)
 	return s.auth(mux)
 }
 
@@ -117,10 +152,29 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			writeErr(w, http.StatusForbidden, "unknown tailnet device")
 			return
 		}
-		if !s.Allow.Match(peer) {
-			s.logf("refused %s (%s): not in allow list", peer.Name, ap.Addr())
-			writeErr(w, http.StatusForbidden, "this device is not allowed to send here")
-			return
+		if len(s.Allow) > 0 {
+			if !s.Allow.Match(peer) {
+				s.logf("refused %s (%s): not in allow list", peer.Name, ap.Addr())
+				writeErr(w, http.StatusForbidden, "this device is not allowed to send here")
+				return
+			}
+		} else if !s.allowAllTailnet() {
+			if len(peer.Tags) > 0 {
+				s.logf("refused %s (%s): tagged device blocked by default same-owner policy", peer.Name, ap.Addr())
+				writeErr(w, http.StatusForbidden, "tagged devices are not allowed by default")
+				return
+			}
+			selfLogin, err := s.cachedSelfLogin(context.WithoutCancel(r.Context()))
+			if err != nil {
+				s.logf("refused %s (%s): self identity unavailable: %v", peer.Name, ap.Addr(), err)
+				writeErr(w, http.StatusForbidden, "unable to verify device owner")
+				return
+			}
+			if selfLogin != "" && !strings.EqualFold(peer.Login, selfLogin) {
+				s.logf("refused %s (%s): different owner (%s != %s)", peer.Name, ap.Addr(), peer.Login, selfLogin)
+				writeErr(w, http.StatusForbidden, "shared devices from other accounts are not allowed by default")
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, peer)))
 	})
@@ -231,28 +285,6 @@ func (s *Server) handleClipboardPush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-}
-
-func (s *Server) handleClipboardPull(w http.ResponseWriter, r *http.Request) {
-	if s.Clipboard == nil {
-		writeErr(w, http.StatusForbidden, clipboard.ErrDisabled.Error())
-		return
-	}
-	payload, err := s.Clipboard.CurrentPayload(r.Context())
-	if err != nil {
-		switch {
-		case errors.Is(err, clipboard.ErrDisabled), errors.Is(err, clipboard.ErrUnsupported), errors.Is(err, clipboard.ErrSensitive):
-			writeErr(w, http.StatusForbidden, err.Error())
-		case errors.Is(err, clipboard.ErrEmpty):
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, clipboard.ErrTooLarge):
-			writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
-		default:
-			writeErr(w, http.StatusInternalServerError, err.Error())
-		}
-		return
-	}
-	writeJSON(w, http.StatusOK, payload)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

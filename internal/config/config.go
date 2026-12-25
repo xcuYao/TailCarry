@@ -40,11 +40,12 @@ func (c ClipboardConfig) EffectiveMaxImageMB() int {
 
 // Config holds user-configurable settings.
 type Config struct {
-	Inbox     string            `json:"inbox,omitempty"`
-	SSHUsers  map[string]string `json:"sshUsers,omitempty"`
-	ShowTray  *bool             `json:"showTray,omitempty"`
-	Language  string            `json:"language,omitempty"` // "" / "auto" | "zh-CN" | "en"
-	Clipboard ClipboardConfig   `json:"clipboard,omitempty"`
+	Inbox           string            `json:"inbox,omitempty"`
+	SSHUsers        map[string]string `json:"sshUsers,omitempty"`
+	ShowTray        *bool             `json:"showTray,omitempty"`
+	Language        string            `json:"language,omitempty"` // "" / "auto" | "zh-CN" | "en"
+	AllowAllTailnet bool              `json:"allowAllTailnet,omitempty"`
+	Clipboard       ClipboardConfig   `json:"clipboard,omitempty"`
 }
 
 // DefaultShowTray returns the platform default for showing the system tray / menu bar icon:

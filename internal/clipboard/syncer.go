@@ -432,27 +432,6 @@ func (s *Syncer) ReceivePayload(ctx context.Context, peer tsclient.Peer, p Paylo
 	return nil
 }
 
-// CurrentPayload reads the local clipboard for GET /api/v1/clipboard.
-func (s *Syncer) CurrentPayload(ctx context.Context) (Payload, error) {
-	s.mu.Lock()
-	enabled := s.cfg.Enabled
-	maxImg := int64(s.cfg.EffectiveMaxImageMB()) << 20
-	s.mu.Unlock()
-
-	if !enabled {
-		return Payload{}, ErrDisabled
-	}
-	if !s.backend.Supported() {
-		return Payload{}, ErrUnsupported
-	}
-	it, err := readWithRetry(s.backend, maxImg)
-	if err != nil {
-		return Payload{}, err
-	}
-	origin := s.resolveSelfName(ctx)
-	return EncodePayload(s.nextEventID(origin), origin, time.Now().UnixMilli(), it), nil
-}
-
 // PushNow reads the local clipboard and pushes it to all online peers immediately.
 // Sensitive content is always skipped and returns ErrSensitive.
 func (s *Syncer) PushNow(ctx context.Context) (PushResult, error) {

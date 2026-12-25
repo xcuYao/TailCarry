@@ -196,13 +196,14 @@ func TestEndToEndClipboardPushAndPull(t *testing.T) {
 		t.Fatalf("backend clipboard = %q", be.item.Data)
 	}
 
-	// Pull back
-	got, err := cli.PullClipboard(ctx, target)
+	// GET /api/v1/clipboard must not expose local clipboard contents.
+	resp, err := ts.Client().Get(ts.URL + "/api/v1/clipboard")
 	if err != nil {
-		t.Fatalf("PullClipboard: %v", err)
+		t.Fatalf("GET /api/v1/clipboard: %v", err)
 	}
-	if got.Type != clipboard.TypeText || got.Content != "剪贴板同步测试" || got.Hash != wantItem.Hash() {
-		t.Fatalf("PullClipboard unexpected: %+v", got)
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("GET /api/v1/clipboard should be rejected, got 200")
 	}
 
 	// Disabled returns 403
@@ -210,7 +211,67 @@ func TestEndToEndClipboardPushAndPull(t *testing.T) {
 	if err := cli.PushClipboard(ctx, target, p); err == nil {
 		t.Fatalf("expected error when clipboard disabled")
 	}
-	if _, err := cli.PullClipboard(ctx, target); err == nil {
-		t.Fatalf("expected pull error when clipboard disabled")
+}
+
+func TestSameOwnerDefaultAuth(t *testing.T) {
+	dir := t.TempDir()
+	st, err := peerapi.NewStore(dir, 10<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := events.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeSrv := func(caller tsclient.Peer, allowAll bool) *httptest.Server {
+		fake := &tsclient.Fake{
+			SelfPeer: tsclient.Peer{
+				Name:  "mac",
+				Login: "alice@example.com",
+				IPs:   []netip.Addr{netip.MustParseAddr("100.64.0.10")},
+				Self:  true,
+			},
+			PeerList: []tsclient.Peer{caller},
+		}
+		srv := &peerapi.Server{
+			TS:              fake,
+			Store:           st,
+			Events:          ev,
+			AllowAllTailnet: allowAll,
+			Version:         "test",
+			TrustAddr:       func(netip.Addr) bool { return true },
+			Logf:            func(string, ...any) {},
+		}
+		return httptest.NewServer(srv.Handler())
+	}
+
+	localIPs := []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}
+
+	// 1. Same owner untagged -> 200
+	s1 := makeSrv(tsclient.Peer{Name: "my-win", Login: "alice@example.com", IPs: localIPs}, false)
+	defer s1.Close()
+	if resp, err := s1.Client().Get(s1.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("same-owner peer: err=%v status=%v, want 200", err, resp)
+	}
+
+	// 2. Different owner (shared device) -> 403 by default
+	s2 := makeSrv(tsclient.Peer{Name: "friend-mac", Login: "bob@example.com", IPs: localIPs}, false)
+	defer s2.Close()
+	if resp, err := s2.Client().Get(s2.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("shared peer default: err=%v status=%v, want 403", err, resp)
+	}
+
+	// 3. Tagged server -> 403 by default
+	s3 := makeSrv(tsclient.Peer{Name: "vps", Login: "tagged-devices", Tags: []string{"tag:server"}, IPs: localIPs}, false)
+	defer s3.Close()
+	if resp, err := s3.Client().Get(s3.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("tagged peer default: err=%v status=%v, want 403", err, resp)
+	}
+
+	// 4. AllowAllTailnet=true -> shared & tagged allowed (200)
+	s4 := makeSrv(tsclient.Peer{Name: "friend-mac", Login: "bob@example.com", IPs: localIPs}, true)
+	defer s4.Close()
+	if resp, err := s4.Client().Get(s4.URL + "/api/v1/hello"); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("shared peer with AllowAllTailnet: err=%v status=%v, want 200", err, resp)
 	}
 }

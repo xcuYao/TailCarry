@@ -286,13 +286,10 @@ func TestDisabledAndManualModeAndHistory(t *testing.T) {
 		Logf:   func(string, ...any) {},
 	})
 
-	// Disabled: rejects receive & current pull.
+	// Disabled: rejects receive.
 	p := EncodePayload("win-1", "win", time.Now().UnixMilli(), Item{Type: TypeText, Data: []byte("x")})
 	if err := s.ReceivePayload(ctx, tsclient.Peer{Name: "win"}, p); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("disabled ReceivePayload = %v, want ErrDisabled", err)
-	}
-	if _, err := s.CurrentPayload(ctx); !errors.Is(err, ErrDisabled) {
-		t.Fatalf("disabled CurrentPayload = %v, want ErrDisabled", err)
 	}
 
 	// Switch to manual mode: local copy records history but does NOT auto-push.

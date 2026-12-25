@@ -1,4 +1,4 @@
-VERSION ?= 0.14.4
+VERSION ?= 0.14.5
 LDFLAGS = -s -w -X main.version=$(VERSION)
 
 .PHONY: desktop test vet dist clean

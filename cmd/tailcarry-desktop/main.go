@@ -44,7 +44,7 @@ var trayIconLightPNG []byte
 //go:embed icon-tray-dark.png
 var trayIconDarkPNG []byte
 
-var version = "0.14.4"
+var version = "0.14.5"
 
 const (
 	paneClipboard = "clipboard"
@@ -163,6 +163,7 @@ type desktopApp struct {
 	showTray         bool
 	showTrayCustom   *bool
 	langPref         string
+	allowAllTailnet  bool
 	customInbox      bool
 	quitting         bool
 	activePane       string
@@ -321,6 +322,7 @@ func main() {
 		showTray:        savedCfg.EffectiveShowTray(runtime.GOOS),
 		showTrayCustom:  savedCfg.ShowTray,
 		langPref:        i18n.NormalizePref(savedCfg.Language),
+		allowAllTailnet: savedCfg.AllowAllTailnet,
 		clipCfg:         savedCfg.Clipboard,
 		clipThumbs:      map[string]*ui.Bitmap{},
 		customInbox:     customInbox,
@@ -413,12 +415,13 @@ func (a *desktopApp) initTailscaleServices(ts tsclient.Client, startClip bool) {
 		},
 	})
 	a.peerSrv = &peerapi.Server{
-		TS:        ts,
-		Store:     a.store,
-		Events:    a.evLog,
-		Clipboard: a.clipSync,
-		Allow:     peerapi.ParseAllowList(a.allow),
-		Version:   version,
+		TS:              ts,
+		Store:           a.store,
+		Events:          a.evLog,
+		Clipboard:       a.clipSync,
+		Allow:           peerapi.ParseAllowList(a.allow),
+		AllowAllTailnet: a.allowAllTailnet,
+		Version:         version,
 	}
 	go func() {
 		_ = a.peerSrv.ListenAndServe(a.ctx, a.port)
@@ -551,15 +554,59 @@ func (a *desktopApp) destroyTray() {
 
 func (a *desktopApp) saveConfig() error {
 	cfg := config.Config{
-		SSHUsers:  a.sshUsers,
-		ShowTray:  a.showTrayCustom,
-		Language:  a.langPref,
-		Clipboard: a.clipCfg,
+		SSHUsers:        a.sshUsers,
+		ShowTray:        a.showTrayCustom,
+		Language:        a.langPref,
+		AllowAllTailnet: a.allowAllTailnet,
+		Clipboard:       a.clipCfg,
 	}
 	if a.customInbox {
 		cfg.Inbox = a.inbox
 	}
 	return config.Save(cfg)
+}
+
+func (a *desktopApp) setAllowAllTailnet(allow bool) {
+	a.allowAllTailnet = allow
+	if a.peerSrv != nil {
+		a.peerSrv.SetAllowAllTailnet(allow)
+	}
+	if allow {
+		a.statusText = i18n.T("cfg.trust_all_on")
+	} else {
+		a.statusText = i18n.T("cfg.trust_self_only")
+	}
+	if err := a.saveConfig(); err != nil {
+		a.statusText = i18n.Tf("status.save_cfg_failed", err.Error())
+	}
+	a.syncClipboardReadyPeers()
+	a.invalidate()
+}
+
+func (a *desktopApp) isTrustedForClipboard(p tsclient.Peer) bool {
+	if a.allowAllTailnet || strings.TrimSpace(a.allow) != "" {
+		return true
+	}
+	if len(p.Tags) > 0 {
+		return false
+	}
+	if a.self.Login != "" && !strings.EqualFold(p.Login, a.self.Login) {
+		return false
+	}
+	return true
+}
+
+func (a *desktopApp) syncClipboardReadyPeers() {
+	if a.clipSync == nil {
+		return
+	}
+	var ready []tsclient.Peer
+	for _, p := range a.peers {
+		if p.Ready && a.isTrustedForClipboard(p.Peer) {
+			ready = append(ready, p.Peer)
+		}
+	}
+	a.clipSync.SetReadyPeers(ready)
 }
 
 func (a *desktopApp) setLanguage(pref string) {
@@ -789,15 +836,7 @@ func (a *desktopApp) refreshPeersAsync() {
 			a.tsErr = ""
 			a.self = self
 			a.peers = items
-			if a.clipSync != nil {
-				var ready []tsclient.Peer
-				for _, p := range items {
-					if p.Ready {
-						ready = append(ready, p.Peer)
-					}
-				}
-				a.clipSync.SetReadyPeers(ready)
-			}
+			a.syncClipboardReadyPeers()
 			if a.selected == "" && len(items) > 0 {
 				a.selected = items[0].Name
 			}
