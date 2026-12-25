@@ -35,8 +35,12 @@ var (
 	clsNSData           objc.Class
 	clsNSURL            objc.Class
 	clsNSBitmapImageRep objc.Class
+	clsNSWorkspace      objc.Class
 
 	selGeneralPasteboard                  objc.SEL
+	selSharedWorkspace                    objc.SEL
+	selFrontmostApplication               objc.SEL
+	selLocalizedName                      objc.SEL
 	selChangeCount                        objc.SEL
 	selTypes                              objc.SEL
 	selPasteboardItems                    objc.SEL
@@ -82,12 +86,16 @@ func initDarwin() error {
 		clsNSData = objc.GetClass("NSData")
 		clsNSURL = objc.GetClass("NSURL")
 		clsNSBitmapImageRep = objc.GetClass("NSBitmapImageRep")
+		clsNSWorkspace = objc.GetClass("NSWorkspace")
 		if clsNSPasteboard == 0 || clsNSString == 0 || clsNSData == 0 {
 			darwinInitErr = fmt.Errorf("failed to resolve AppKit/Foundation Objective-C classes")
 			return
 		}
 
 		selGeneralPasteboard = objc.RegisterName("generalPasteboard")
+		selSharedWorkspace = objc.RegisterName("sharedWorkspace")
+		selFrontmostApplication = objc.RegisterName("frontmostApplication")
+		selLocalizedName = objc.RegisterName("localizedName")
 		selChangeCount = objc.RegisterName("changeCount")
 		selTypes = objc.RegisterName("types")
 		selPasteboardItems = objc.RegisterName("pasteboardItems")
@@ -223,6 +231,8 @@ func (b *darwinBackend) Read(maxImageBytes int64) (Item, error) {
 		return Item{}, ErrSensitive
 	}
 
+	srcApp := detectDarwinSourceApp(typeSet)
+
 	// File URL copy (e.g., Finder Copy): support single image file, skip non-image or multi-file
 	// so Finder's low-res file icon TIFF is never accidentally synced.
 	if typeSet["public.file-url"] {
@@ -244,7 +254,7 @@ func (b *darwinBackend) Read(maxImageBytes int64) (Item, error) {
 							if err != nil {
 								return Item{}, err
 							}
-							return Item{Type: TypeImage, Data: pngBytes}, nil
+							return Item{Type: TypeImage, Data: pngBytes, SourceApp: srcApp}, nil
 						}
 					}
 				}
@@ -260,7 +270,7 @@ func (b *darwinBackend) Read(maxImageBytes int64) (Item, error) {
 			if maxImageBytes > 0 && int64(len(raw)) > maxImageBytes {
 				return Item{}, ErrTooLarge
 			}
-			return Item{Type: TypeImage, Data: raw}, nil
+			return Item{Type: TypeImage, Data: raw, SourceApp: srcApp}, nil
 		}
 	}
 
@@ -290,7 +300,7 @@ func (b *darwinBackend) Read(maxImageBytes int64) (Item, error) {
 				if maxImageBytes > 0 && int64(len(pngBytes)) > maxImageBytes {
 					return Item{}, ErrTooLarge
 				}
-				return Item{Type: TypeImage, Data: pngBytes}, nil
+				return Item{Type: TypeImage, Data: pngBytes, SourceApp: srcApp}, nil
 			}
 		}
 	}
@@ -299,11 +309,30 @@ func (b *darwinBackend) Read(maxImageBytes int64) (Item, error) {
 	if typeSet["public.utf8-plain-text"] {
 		strObj := objc.Send[objc.ID](pb, selStringForType, nsString("public.utf8-plain-text"))
 		if s := goString(strObj); s != "" {
-			return Item{Type: TypeText, Data: []byte(s)}, nil
+			return Item{Type: TypeText, Data: []byte(s), SourceApp: srcApp}, nil
 		}
 	}
 
 	return Item{}, ErrEmpty
+}
+
+func detectDarwinSourceApp(typeSet map[string]bool) string {
+	if typeSet["com.apple.is-remote-clipboard"] {
+		return SourceHandoff
+	}
+	if clsNSWorkspace == 0 {
+		return ""
+	}
+	ws := objc.Send[objc.ID](objc.ID(clsNSWorkspace), selSharedWorkspace)
+	if ws == 0 {
+		return ""
+	}
+	app := objc.Send[objc.ID](ws, selFrontmostApplication)
+	if app == 0 {
+		return ""
+	}
+	nameObj := objc.Send[objc.ID](app, selLocalizedName)
+	return goString(nameObj)
 }
 
 func (b *darwinBackend) Write(it Item) error {

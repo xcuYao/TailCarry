@@ -297,6 +297,7 @@ func (s *Syncer) pollOnce(ctx context.Context) {
 		Data:      it.Data,
 		Hash:      hash,
 		Origin:    origin,
+		SourceApp: it.SourceApp,
 		Local:     true,
 		Timestamp: time.UnixMilli(payload.TS),
 		Timing:    timing,
@@ -420,6 +421,7 @@ func (s *Syncer) ReceivePayload(ctx context.Context, peer tsclient.Peer, p Paylo
 		Data:      it.Data,
 		Hash:      hash,
 		Origin:    origin,
+		SourceApp: p.SourceApp,
 		Local:     false,
 		Timestamp: ts,
 		Timing:    timing,
@@ -481,6 +483,7 @@ func (s *Syncer) PushNow(ctx context.Context) (PushResult, error) {
 		Data:      it.Data,
 		Hash:      it.Hash(),
 		Origin:    origin,
+		SourceApp: it.SourceApp,
 		Local:     true,
 		Timestamp: time.UnixMilli(payload.TS),
 		Timing:    timing,
@@ -511,7 +514,7 @@ func (s *Syncer) UseHistory(id string) (HistoryEntry, error) {
 	if !ok {
 		return HistoryEntry{}, ErrEmpty
 	}
-	it := Item{Type: entry.Type, Data: entry.Data}
+	it := Item{Type: entry.Type, Data: entry.Data, SourceApp: entry.SourceApp}
 
 	s.mu.Lock()
 	s.lastRemoteHash = entry.Hash
@@ -537,7 +540,7 @@ func (s *Syncer) PushHistory(ctx context.Context, id string) (PushResult, error)
 	if err != nil {
 		return PushResult{}, err
 	}
-	it := Item{Type: entry.Type, Data: entry.Data}
+	it := Item{Type: entry.Type, Data: entry.Data, SourceApp: entry.SourceApp}
 	encStart := time.Now()
 	origin := s.resolveSelfName(ctx)
 	payload := s.newLocalPayload(origin, it)

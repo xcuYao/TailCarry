@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"unicode/utf16"
@@ -37,12 +39,17 @@ var (
 	procIsClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
 	procGetClipboardSequenceNumber = user32.NewProc("GetClipboardSequenceNumber")
 	procRegisterClipboardFormatW   = user32.NewProc("RegisterClipboardFormatW")
+	procGetClipboardOwner          = user32.NewProc("GetClipboardOwner")
+	procGetWindowThreadProcessId   = user32.NewProc("GetWindowThreadProcessId")
 
-	procGlobalAlloc  = kernel32.NewProc("GlobalAlloc")
-	procGlobalLock   = kernel32.NewProc("GlobalLock")
-	procGlobalUnlock = kernel32.NewProc("GlobalUnlock")
-	procGlobalSize   = kernel32.NewProc("GlobalSize")
-	procGlobalFree   = kernel32.NewProc("GlobalFree")
+	procGlobalAlloc               = kernel32.NewProc("GlobalAlloc")
+	procGlobalLock                = kernel32.NewProc("GlobalLock")
+	procGlobalUnlock              = kernel32.NewProc("GlobalUnlock")
+	procGlobalSize                = kernel32.NewProc("GlobalSize")
+	procGlobalFree                = kernel32.NewProc("GlobalFree")
+	procOpenProcess               = kernel32.NewProc("OpenProcess")
+	procCloseHandle               = kernel32.NewProc("CloseHandle")
+	procQueryFullProcessImageName = kernel32.NewProc("QueryFullProcessImageNameW")
 
 	procDragQueryFileW = shell32.NewProc("DragQueryFileW")
 )
@@ -123,13 +130,15 @@ func (b *windowsBackend) Read(maxImageBytes int64) (Item, error) {
 		}
 	}
 
+	srcApp := detectWindowsSourceApp()
+
 	// 1. Registered PNG format (lossless, preserves transparency).
 	if isFormatAvailable(fmtPNG) {
 		if raw := readGlobalBytes(fmtPNG); len(raw) > 0 {
 			if maxImageBytes > 0 && int64(len(raw)) > maxImageBytes {
 				return Item{}, ErrTooLarge
 			}
-			return Item{Type: TypeImage, Data: raw}, nil
+			return Item{Type: TypeImage, Data: raw, SourceApp: srcApp}, nil
 		}
 	}
 
@@ -137,7 +146,7 @@ func (b *windowsBackend) Read(maxImageBytes int64) (Item, error) {
 	if isFormatAvailable(cfDIBV5) {
 		if raw := readGlobalBytes(cfDIBV5); len(raw) > 0 {
 			if pngBytes, err := dibToPNG(raw, maxImageBytes); err == nil {
-				return Item{Type: TypeImage, Data: pngBytes}, nil
+				return Item{Type: TypeImage, Data: pngBytes, SourceApp: srcApp}, nil
 			} else if err == ErrTooLarge {
 				return Item{}, ErrTooLarge
 			}
@@ -146,7 +155,7 @@ func (b *windowsBackend) Read(maxImageBytes int64) (Item, error) {
 	if isFormatAvailable(cfDIB) {
 		if raw := readGlobalBytes(cfDIB); len(raw) > 0 {
 			if pngBytes, err := dibToPNG(raw, maxImageBytes); err == nil {
-				return Item{Type: TypeImage, Data: pngBytes}, nil
+				return Item{Type: TypeImage, Data: pngBytes, SourceApp: srcApp}, nil
 			} else if err == ErrTooLarge {
 				return Item{}, ErrTooLarge
 			}
@@ -169,7 +178,7 @@ func (b *windowsBackend) Read(maxImageBytes int64) (Item, error) {
 						if err != nil {
 							return Item{}, err
 						}
-						return Item{Type: TypeImage, Data: pngBytes}, nil
+						return Item{Type: TypeImage, Data: pngBytes, SourceApp: srcApp}, nil
 					}
 				}
 			}
@@ -192,12 +201,39 @@ func (b *windowsBackend) Read(maxImageBytes int64) (Item, error) {
 				}
 			}
 			if len(u16) > 0 {
-				return Item{Type: TypeText, Data: []byte(string(utf16.Decode(u16)))}, nil
+				return Item{Type: TypeText, Data: []byte(string(utf16.Decode(u16))), SourceApp: srcApp}, nil
 			}
 		}
 	}
 
 	return Item{}, ErrEmpty
+}
+
+func detectWindowsSourceApp() string {
+	hwnd, _, _ := procGetClipboardOwner.Call()
+	if hwnd == 0 {
+		return ""
+	}
+	var pid uint32
+	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return ""
+	}
+	const processQueryLimitedInformation = 0x1000
+	hProc, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	if hProc == 0 {
+		return ""
+	}
+	defer procCloseHandle.Call(hProc)
+
+	buf := make([]uint16, 512)
+	size := uint32(len(buf))
+	r, _, _ := procQueryFullProcessImageName.Call(hProc, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if r == 0 || size == 0 {
+		return ""
+	}
+	base := filepath.Base(syscall.UTF16ToString(buf[:size]))
+	return strings.TrimSuffix(base, filepath.Ext(base))
 }
 
 func (b *windowsBackend) Write(it Item) error {

@@ -36,10 +36,14 @@ const (
 	retryDelay    = 50 * time.Millisecond
 )
 
+// SourceHandoff is a sentinel SourceApp value indicating macOS Universal Clipboard (Handoff).
+const SourceHandoff = "__handoff__"
+
 // Item represents a decoded clipboard item ready for local read/write.
 type Item struct {
-	Type ContentType
-	Data []byte // TypeText: UTF-8 bytes; TypeImage: PNG bytes
+	Type      ContentType
+	Data      []byte // TypeText: UTF-8 bytes; TypeImage: PNG bytes
+	SourceApp string // Optional source application name or SourceHandoff
 }
 
 // Hash returns the hex-encoded SHA-256 hash of the item's raw bytes.
@@ -85,23 +89,25 @@ func (t Timing) TotalMs() int64 {
 
 // Payload is the JSON wire format exchanged over POST/GET /api/v1/clipboard.
 type Payload struct {
-	ID      string      `json:"id"`
-	Type    ContentType `json:"type"`
-	Content string      `json:"content"`          // text: UTF-8 string; image: base64-encoded PNG
-	Hash    string      `json:"hash"`             // SHA-256 hex of raw bytes
-	Origin  string      `json:"origin"`           // originating tailnet device name
-	TS      int64       `json:"ts"`               // Unix milliseconds
-	Timing  *Timing     `json:"timing,omitempty"` // optional per-stage latency breakdown
+	ID        string      `json:"id"`
+	Type      ContentType `json:"type"`
+	Content   string      `json:"content"`              // text: UTF-8 string; image: base64-encoded PNG
+	Hash      string      `json:"hash"`                 // SHA-256 hex of raw bytes
+	Origin    string      `json:"origin"`               // originating tailnet device name
+	SourceApp string      `json:"source_app,omitempty"` // originating app name (or SourceHandoff)
+	TS        int64       `json:"ts"`                   // Unix milliseconds
+	Timing    *Timing     `json:"timing,omitempty"`     // optional per-stage latency breakdown
 }
 
 // EncodePayload converts an Item into a wire Payload.
 func EncodePayload(id, origin string, ts int64, it Item) Payload {
 	p := Payload{
-		ID:     id,
-		Type:   it.Type,
-		Hash:   it.Hash(),
-		Origin: origin,
-		TS:     ts,
+		ID:        id,
+		Type:      it.Type,
+		Hash:      it.Hash(),
+		Origin:    origin,
+		SourceApp: it.SourceApp,
+		TS:        ts,
 	}
 	if it.Type == TypeImage {
 		p.Content = base64.StdEncoding.EncodeToString(it.Data)
@@ -142,7 +148,7 @@ func (p Payload) DecodeItem(maxImageBytes int64) (Item, error) {
 	if p.Hash != "" && p.Hash != gotHash {
 		return Item{}, fmt.Errorf("%w: hash mismatch", ErrInvalid)
 	}
-	return Item{Type: p.Type, Data: raw}, nil
+	return Item{Type: p.Type, Data: raw, SourceApp: p.SourceApp}, nil
 }
 
 // LogSummary returns a privacy-safe summary of the payload.

@@ -351,6 +351,37 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboar
 	if row.Clicked() {
 		a.useClipboardHistory(e.ID)
 	}
+	row.ContextMenu(func(m *ui.Menu) {
+		if m.Item(i18n.T("clip.copy_local")).Chosen() {
+			a.useClipboardHistory(e.ID)
+		}
+		if m.Item(i18n.T("clip.push_peers")).Disabled(a.clipPushing).Chosen() {
+			a.pushClipboardHistoryAsync(e.ID)
+		}
+		m.Separator()
+		pinLbl := i18n.T("clip.pin_action")
+		if e.Pinned {
+			pinLbl = i18n.T("clip.unpin_tip")
+		}
+		if m.Item(pinLbl).Chosen() {
+			if a.clipSync != nil {
+				if pinned, ok := a.clipSync.TogglePinHistory(e.ID); ok {
+					a.clipHistory = a.clipSync.History()
+					if pinned {
+						a.statusText = i18n.T("clip.pinned_msg")
+					} else {
+						a.statusText = i18n.T("clip.unpinned_msg")
+					}
+				}
+			}
+		}
+		if m.Item(i18n.T("common.delete")).Chosen() {
+			if a.clipSync != nil {
+				a.clipSync.DeleteHistory(e.ID)
+				a.clipHistory = a.clipSync.History()
+			}
+		}
+	})
 	row.Children(func() {
 		if e.Type == clipboard.TypeImage {
 			if bmp := a.thumbForClip(e); bmp != nil {
@@ -360,8 +391,6 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboar
 					ui.Icon(c, iconImage).Width(18).Height(18).TextColor(pal.muted)
 				})
 			}
-		} else if e.Pinned {
-			ui.Icon(c, iconPin).Width(14).Height(14).TextColor(pal.primary)
 		}
 
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
@@ -372,7 +401,7 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboar
 				}
 				ui.Text(c, dim).FontSize(13).Bold().TextColor(pal.text)
 			} else {
-				preview := clipTextPreview(string(e.Data), 160)
+				preview := clipTextPreview(string(e.Data), 180)
 				ui.Text(c, preview).FontSize(13).TextColor(pal.text).Wrap().MaxLines(2)
 			}
 
@@ -380,47 +409,31 @@ func (a *desktopApp) renderClipboardHistoryCard(c *ui.Context, _ int, e clipboar
 			if e.Local || originLbl == "" {
 				originLbl = i18n.T("common.local")
 			}
-			meta := fmt.Sprintf("%s · %s · %s", originLbl, fmtBytes(int64(e.Size)), formatRelativeTime(e.Timestamp))
-			if e.Pinned {
-				meta = i18n.T("clip.pinned_tag") + " · " + meta
+			srcLbl := e.SourceApp
+			if srcLbl == clipboard.SourceHandoff {
+				srcLbl = i18n.T("clip.source_handoff")
 			}
-			ui.Text(c, meta).FontSize(11).TextColor(pal.muted)
+			parts := make([]string, 0, 5)
+			if e.Pinned {
+				parts = append(parts, i18n.T("clip.pinned_tag"))
+			}
+			parts = append(parts, originLbl)
+			if srcLbl != "" {
+				parts = append(parts, srcLbl)
+			}
+			parts = append(parts, fmtBytes(int64(e.Size)), formatRelativeTime(e.Timestamp))
+			ui.Text(c, strings.Join(parts, " · ")).FontSize(11).TextColor(pal.muted)
 		})
 
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if e.Pinned {
+				ui.Icon(c, iconPin).Width(13).Height(13).TextColor(pal.primary)
+			}
 			if shortMs, fullTip := formatClipTimingCompact(e); shortMs != "" {
 				ui.Box(c.Key("clip-ms-"+e.ID)).Padding(2, 6).Radius(5).Background(pal.sidebarBg).Tooltip(fullTip).Children(func() {
 					ui.Text(c, shortMs).FontSize(10).FontFeatures("tnum").TextColor(pal.muted)
 				})
 			}
-			pinTip := i18n.T("clip.pin_tip")
-			if e.Pinned {
-				pinTip = i18n.T("clip.unpin_tip")
-			}
-			a.renderGhostIconButton(c, "clip-pin-"+e.ID, iconPin, pinTip, e.Pinned, false, pal, func() {
-				if a.clipSync != nil {
-					if pinned, ok := a.clipSync.TogglePinHistory(e.ID); ok {
-						a.clipHistory = a.clipSync.History()
-						if pinned {
-							a.statusText = i18n.T("clip.pinned_msg")
-						} else {
-							a.statusText = i18n.T("clip.unpinned_msg")
-						}
-					}
-				}
-			})
-			a.renderGhostIconButton(c, "clip-use-"+e.ID, iconCopy, i18n.T("clip.copy_local"), false, false, pal, func() {
-				a.useClipboardHistory(e.ID)
-			})
-			a.renderGhostIconButton(c, "clip-push-"+e.ID, iconSend, i18n.T("clip.push_peers"), false, a.clipPushing, pal, func() {
-				a.pushClipboardHistoryAsync(e.ID)
-			})
-			a.renderGhostIconButton(c, "clip-del-"+e.ID, iconTrash, i18n.T("common.delete"), false, false, pal, func() {
-				if a.clipSync != nil {
-					a.clipSync.DeleteHistory(e.ID)
-					a.clipHistory = a.clipSync.History()
-				}
-			})
 		})
 	})
 }

@@ -15,6 +15,7 @@ type HistoryEntry struct {
 	Data      []byte // UTF-8 text bytes or PNG bytes
 	Hash      string
 	Origin    string
+	SourceApp string
 	Local     bool
 	Pinned    bool
 	Size      int
